@@ -1,0 +1,14 @@
+{
+  "name": "柴烧窑温录 · Kiln Log",
+  "short_name": "窑温录",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#171614",
+  "theme_color": "#171614",
+  "icons": [
+    { "src": "kiln-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "kiln-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

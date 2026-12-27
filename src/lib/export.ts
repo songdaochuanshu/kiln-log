@@ -1,0 +1,80 @@
+import { clock, describe, labels, localDate, peak, type Firing } from './firing'
+import { colors, drawCurve, marker } from './curve'
+
+function filename(firing: Firing) {
+  return (firing.date + '-' + firing.name).replace(/[\\/:*?"<>|]/g, '_')
+}
+
+export function download(blob: Blob, name: string) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = name
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 60000)
+}
+
+export function exportCsv(firing: Firing) {
+  // Quote fields and prevent a firing name from being interpreted as a formula.
+  function quote(value: string | number) {
+    const safe = String(value).replace(/^(?=\s*[=+@-])/, "'")
+    return '"' + safe.replaceAll('"', '""') + '"'
+  }
+  const rows = firing.entries.map(entry => [
+    firing.name, firing.date, localDate(entry.at), clock(entry.at), entry.at,
+    labels[entry.kind], entry.kind === 'temperature' ? entry.value : '',
+    entry.kind === 'fan' ? entry.value : '', entry.kind === 'damper' ? entry.value : '',
+  ].map(quote).join(','))
+  rows.unshift('烧制名称,烧制日期,本地日期,本地时间,时间戳(ms),事件,温度(°C),风机档位(0为关),闸板')
+  download(new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }), filename(firing) + '.csv')
+}
+
+export async function poster(firing: Firing, other?: Firing) {
+  const canvas = document.createElement('canvas')
+  const rows = firing.entries.slice(-18).reverse()
+  const height = 788 + rows.length * 46
+  canvas.width = 1080
+  canvas.height = height * 2
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('Canvas unavailable')
+  const ctx = context
+  ctx.scale(2, 2)
+  ctx.fillStyle = colors.background
+  ctx.fillRect(0, 0, 540, height)
+
+  function text(value: string, x: number, y: number, size: number, color = colors.damper, maxWidth = 468) {
+    ctx.font = size + 'px sans-serif'
+    ctx.fillStyle = color
+    ctx.fillText(value, x, y, maxWidth)
+  }
+
+  text('K I L N   L O G    /    柴 烧 窑 温 录', 36, 54, 16, colors.temperature)
+  text(firing.name, 36, 113, 38)
+  const highest = peak(firing)
+  text(firing.date + '   ·   峰值 ' + (highest ?? '—') + ' °C   ·   ' + firing.entries.length + ' 笔', 36, 156, 18, colors.muted)
+  ctx.save()
+  ctx.translate(24, 198)
+  ctx.scale(1.2, 1.2)
+  drawCurve(ctx, 410, 282, firing, other)
+  ctx.restore()
+  text('●  窑温', 38, 577, 17, colors.temperature)
+  const kinds = ['wood', 'fan', 'damper'] as const
+  kinds.forEach((kind, i) => {
+    marker(ctx, kind, 162 + i * 118, 571, 8)
+    text(labels[kind], 178 + i * 118, 577, 17, colors[kind])
+  })
+  text(other ? '虚线对比  ' + other.date + '  ' + other.name : '横轴从新建烧制时开始计时', 36, 616, 16, colors.muted)
+  text('测温区间外的操作标在时间轴上', 36, 644, 16, colors.muted)
+  text(rows.length < firing.entries.length ? '最近 18 笔记录' : '事件时间线', 36, 702, 23)
+  rows.forEach((entry, index) => {
+    const y = 748 + index * 46
+    text(localDate(entry.at) + '    ' + clock(entry.at), 36, y, 17, colors.muted)
+    text(describe(entry), 330, y, 20, colors[entry.kind])
+  })
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(image => image ? resolve(image) : reject(new Error('PNG unavailable')), 'image/png')
+  })
+  return new File([blob], filename(firing) + '.png', { type: blob.type })
+}
