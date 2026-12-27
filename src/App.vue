@@ -1,0 +1,57 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { ArrowLeft, Database, History, PencilLine, X } from 'lucide-vue-next'
+import { useLog } from './useLog'
+import FiringHome from './components/FiringHome.vue'
+import Recorder from './components/Recorder.vue'
+import CurvePanel from './components/CurvePanel.vue'
+import Timeline from './components/Timeline.vue'
+
+const { active, recording, status, saving, firings, message, error, start, record, discard } = useLog()
+const others = computed(() => firings.value.filter(f => f.id !== active.value?.id))
+const icon = import.meta.env.BASE_URL + 'kiln.svg'
+</script>
+
+<template>
+  <div class="shell">
+    <header class="masthead">
+      <a class="brand" href="#home" aria-label="窑温录首页">
+        <img :src="icon" width="34" height="34" alt=""> KILN LOG
+      </a>
+      <span v-if="active" class="storage">
+        <Database :size="16" />{{ saving ? '正在保存…' : '本机存储' }}
+      </span>
+      <a v-else-if="status === 'ready'" class="history-link" href="#history">
+        <History :size="19" /> 烧制历史
+      </a>
+    </header>
+    <main v-if="status === 'loading'" class="empty">正在读取本机记录…</main>
+    <main v-else-if="status === 'unavailable'" class="empty">
+      无法打开本机数据库，请允许浏览器存储数据后刷新页面。
+    </main>
+    <FiringHome v-else-if="!active" :firings="firings" :busy="saving > 0"
+      @start="start" @discard="discard" />
+    <main v-else :key="active.id">
+      <div class="session-heading">
+        <a href="#home" class="icon-button" aria-label="返回首页"><ArrowLeft /></a>
+        <div>
+          <h1>{{ active.name }}</h1>
+          <small>{{ active.date }}　·　{{ active.entries.length }} 笔</small>
+        </div>
+        <a v-if="recording" class="quiet" :href="'#view/' + active.id">查看记录</a>
+        <a v-else class="primary" :href="'#record/' + active.id"><PencilLine :size="18" />继续记录</a>
+      </div>
+      <div :class="{ workspace: recording }">
+        <Recorder v-if="recording" :firing="active" @record="record" />
+        <div class="review">
+          <CurvePanel :firing="active" :others="others" @error="error = $event" />
+          <Timeline :firing="active" />
+        </div>
+      </div>
+    </main>
+    <aside v-if="error" role="alert" class="toast failure">
+      {{ error }}<button aria-label="关闭提示" @click="error = ''"><X /></button>
+    </aside>
+    <div v-else-if="message" role="status" class="toast">{{ message }}</div>
+  </div>
+</template>
