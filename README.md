@@ -1,3 +1,5 @@
+<p align="center"><img src="public/icon-512.png" width="120" alt="logo" /></p>
+
 # Kiln Log · 柴烧窑温录
 
 [中文](README_ZH.md)
