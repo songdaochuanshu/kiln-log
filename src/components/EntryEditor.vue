@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { Trash2 } from 'lucide-vue-next'
-import { clock, describe, legacyFan, localDate, type Entry } from '../lib/firing'
+import { clock, describe, legacyFan, localDate, sameEntry, type Entry } from '../lib/firing'
 
 const props = defineProps<{ entry: Entry; firingDate: string; busy: boolean; error: string }>()
 const emit = defineEmits<{ save: [replacement: Entry | null]; close: [] }>()
@@ -44,9 +44,11 @@ const replacement = computed<Entry | null>(() => {
   return { id, at, kind: 'damper', value: operation.value }
 })
 
+const changed = computed(() => replacement.value !== null && !sameEntry(original, replacement.value))
+
 function submit() {
   // Only an explicit, confirmed deletion may send null.
-  if (!props.busy && replacement.value) emit('save', replacement.value)
+  if (!props.busy && changed.value && replacement.value) emit('save', replacement.value)
 }
 
 function remove() {
@@ -87,10 +89,11 @@ function remove() {
         </label>
       </div>
       <small v-if="timestamp === null" role="alert">请填写有效日期和时间（00:00:00–23:59:59）。</small>
+      <small v-else-if="timestamp > Date.now()" class="warning">时间晚于现在，这条记录会排在当前读数之后。</small>
       <small v-if="error" role="alert">{{ error }}</small>
       <div class="actions">
         <button type="button" :disabled="busy" @click="emit('close')">取消</button>
-        <button class="primary" type="submit" :disabled="busy || !replacement">保存修改</button>
+        <button class="primary" type="submit" :disabled="busy || !changed">保存修改</button>
       </div>
       <button type="button" class="delete" :disabled="busy" @click="remove"><Trash2 :size="18" />删除这条记录</button>
     </form>
@@ -109,8 +112,10 @@ label { font-size: 15px; color: var(--muted); }
 .choices { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .actions { grid-template-columns: 1fr 2fr; }
 input, button { font-size: 18px; min-height: 54px; padding-inline: 8px; }
+.choices button { padding-inline: 2px; font-size: clamp(16px, 5vw, 18px); }
 .choices input { text-align: center; }
 button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ember); color: var(--ember); }
 .delete { background: transparent; font-size: 16px; }
+.warning { color: #ffd27f; }
 .delete, [role=alert] { color: #ff9c80; }
 </style>

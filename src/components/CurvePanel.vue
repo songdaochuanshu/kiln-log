@@ -46,7 +46,9 @@ watch([() => props.firing, other], draw, { flush: 'post' })
     </select>
     <div class="plot">
       <canvas ref="canvas" role="img" aria-label="窑温随经过时间的变化，详细记录见事件时间线"></canvas>
-      <p v-if="highest === undefined && !other">等待第一笔温度</p>
+      <p v-if="highest === undefined && !other">
+        {{ firing.entries.length ? '已标出操作，等待首次测温' : '记下两次窑温后，测点会连成曲线' }}
+      </p>
     </div>
     <div class="legend">
       <span class="temperature">● 窑温</span><span class="wood">▲ 添柴</span>
@@ -64,7 +66,7 @@ select { margin-top: 18px; }
 canvas { display: block; width: 100%; height: clamp(230px, 32vw, 350px); }
 p {
   position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content;
-  background: var(--bg); padding: 8px 14px; color: var(--muted);
+  background: var(--bg); max-width: 70%; text-align: center; line-height: 1.6; padding: 8px 14px; color: var(--muted);
 }
 .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 14px; margin-bottom: 10px; color: var(--muted); }
 </style>

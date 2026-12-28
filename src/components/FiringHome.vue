@@ -2,11 +2,13 @@
 import { onMounted, ref } from 'vue'
 import { ArrowRight, Database, History, Plus, Trash2 } from 'lucide-vue-next'
 import { localDate, peak, type Firing } from '../lib/firing'
+import BackupActions from './BackupActions.vue'
 import KilnArt from './KilnArt.vue'
 
-defineProps<{ firings: Firing[]; busy: boolean; message?: string }>()
-defineEmits<{ start: [name: string, date: string]; discard: [firing: Firing] }>()
+defineProps<{ firings: Firing[]; busy: boolean; message?: string; backupMessage?: string }>()
+defineEmits<{ start: [name: string, date: string]; discard: [firing: Firing]; restore: [firings: Firing[]] }>()
 const name = ref('')
+const nameInput = ref<HTMLInputElement>()
 const date = ref(localDate())
 const history = ref<HTMLElement>()
 
@@ -30,11 +32,11 @@ onMounted(() => {
       <h2><Plus /> 新建烧制</h2>
       <form @submit.prevent="$emit('start', name, date)">
         <label>烧制名称
-          <input v-model="name" placeholder="例如：春分 · 第一窑" required maxlength="40"
+          <input ref="nameInput" v-model="name" placeholder="例如：春分 · 第一窑" required maxlength="40"
             pattern=".*\S.*" autocomplete="off">
         </label>
         <label>烧制日期
-          <input v-model="date" type="date" required>
+          <input v-model="date" type="date" required max="9999-12-31">
         </label>
         <button class="primary" :disabled="busy" type="submit">开始记录 <ArrowRight /></button>
       </form>
@@ -42,7 +44,11 @@ onMounted(() => {
 
     <section id="history" ref="history" class="history">
       <h2><History /> 烧制历史 <small role="status">{{ message || firings.length + ' 次' }}</small></h2>
-      <p v-if="!firings.length" class="empty">尚无烧制记录，开始第一窑后会显示在这里。</p>
+      <div v-if="!firings.length" class="first">
+        <p>还没有烧制记录。新建后，随时可以从这里接着记。</p>
+        <button class="quiet" @click="nameInput?.focus()"><Plus :size="18" />为第一窑取名</button>
+      </div>
+      <BackupActions :busy="busy" :empty="!firings.length" :message="backupMessage" @restore="$emit('restore', $event)" />
       <article v-for="firing in firings" :key="firing.id">
         <a :href="'#view/' + firing.id" class="summary">
           <strong>{{ firing.name }}</strong>
@@ -75,16 +81,24 @@ label { display: grid; gap: 9px; min-width: 0; font-size: 14px; color: var(--mut
 input, form button { height: 58px; font-size: 18px; }
 form button { margin-top: 4px; }
 .history { scroll-margin-top: 12px; }
+.first { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-left: 3px solid var(--ember); padding-left: 16px; }
+.first p { color: var(--muted); margin: 0; line-height: 1.7; }
+.first button { color: var(--ember); }
 .history h2 { display: flex; }
 .history h2 small { font-weight: 400; margin-left: auto; }
 article {
   display: grid; align-items: center; grid-template-columns: 1fr 1fr auto;
   gap: 14px 10px; border-bottom: 1px solid var(--line); padding: 18px 0;
 }
-.summary { display: grid; justify-content: start; gap: 6px; grid-column: span 2; overflow-wrap: anywhere; }
+.summary { min-width: 0; min-height: 48px; display: grid; justify-content: start; gap: 6px; grid-column: span 2; overflow-wrap: anywhere; }
 .summary strong { font-size: 19px; }
 .peak { font: 14px ui-monospace, monospace; white-space: nowrap; color: var(--muted); }
 .resume { color: var(--ember); }
+@media (max-width: 400px) {
+  article { grid-template-columns: 1fr 1.35fr auto; gap: 10px 6px; }
+  article .quiet { padding-inline: 6px; }
+  .peak { font-size: 13px; }
+}
 .delete { color: var(--muted); }
 .delete:hover { color: #ff927e; }
 footer { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }

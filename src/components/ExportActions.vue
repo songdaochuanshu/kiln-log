@@ -41,13 +41,26 @@ async function createImage() {
     }
     image.value = file
     url.value = URL.createObjectURL(file)
-    shareable.value = navigator.canShare?.({ files: [file] }) ?? false
+    try {
+      shareable.value = navigator.canShare?.({ files: [file] }) ?? false
+    } catch {
+      shareable.value = false
+    }
     dialog.value.showModal()
   } catch {
     clear()
     emit('error', '长图生成失败，请重试或导出 CSV。')
   } finally {
     pending.value = false
+  }
+}
+
+function saveImage() {
+  if (!image.value) return
+  try {
+    download(image.value, image.value.name)
+  } catch {
+    failed.value = true
   }
 }
 
@@ -70,15 +83,16 @@ async function share() {
       <ImageDown :size="19" />{{ pending ? '绘制中…' : '曲线长图' }}
     </button>
   </div>
+  <small v-if="firing.entries.length > 18">CSV 含全部 {{ firing.entries.length }} 笔。长图含完整曲线和最近 18 笔。</small>
   <dialog ref="dialog" aria-label="曲线长图" @close="clear">
     <div class="row">
       <strong>曲线长图</strong>
       <button class="icon-button" aria-label="关闭" @click="dialog?.close()"><X /></button>
     </div>
     <div class="preview"><img v-if="url" :src="url" alt="本次烧制曲线与最近记录"></div>
-    <p v-if="failed" role="alert">分享失败，请保存图片后分享。</p>
+    <p v-if="failed" role="alert">操作失败，请尝试长按或右键保存图片。</p>
     <div v-if="image" class="actions">
-      <button class="primary" @click="download(image, image.name)"><Download :size="18" /> 保存图片</button>
+      <button class="primary" @click="saveImage"><Download :size="18" /> 保存图片</button>
       <button v-if="shareable" @click="share"><Share2 :size="18" /> 分享</button>
     </div>
   </dialog>
@@ -87,7 +101,8 @@ async function share() {
 <style scoped>
 .actions { margin-top: 18px; display: flex; gap: 10px; }
 .actions button { flex: 1; font-size: 15px; padding-inline: 4px; }
-dialog { width: min(95%, 460px); border-radius: 12px; color: inherit; background: #28241f; border: 1px solid var(--line); }
+small { display: block; margin-top: 8px; }
+dialog { max-height: 90dvh; overflow: auto; overscroll-behavior: contain; width: min(95%, 460px); border-radius: 12px; color: inherit; background: #28241f; border: 1px solid var(--line); }
 dialog::backdrop { background: #000b; }
 .preview { overflow: auto; max-height: 58vh; }
 img { width: 100%; display: block; }

@@ -2,17 +2,12 @@
 import { computed, ref } from 'vue'
 import { Check, Delete, Keyboard, Thermometer } from 'lucide-vue-next'
 
-const props = defineProps<{ last?: number }>()
+const props = defineProps<{ last?: number; busy: boolean }>()
 const emit = defineEmits<{ submit: [value: number, reset: () => void] }>()
 const digits = ref('')
 const expanded = ref(false)
-const invalid = computed(() => Number(digits.value) > 2000)
-
-function typeDigits(event: Event) {
-  const input = event.target as HTMLInputElement
-  input.value = input.value.replace(/\D/g, '')
-  digits.value = input.value
-}
+const invalid = computed(() => digits.value !== '' &&
+  (!/^\d{1,4}$/.test(digits.value) || Number(digits.value) > 2000))
 
 function key(value: string) {
   if (value === '清空') digits.value = ''
@@ -27,7 +22,7 @@ function step(delta: number) {
 
 function submit() {
   const input = digits.value
-  if (!input || invalid.value) return
+  if (props.busy || !input || invalid.value) return
   emit('submit', Number(input), () => {
     if (digits.value === input) {
       digits.value = ''
@@ -41,12 +36,12 @@ function submit() {
   <form @submit.prevent="submit">
     <div class="row">
       <h2><Thermometer /> 窑温</h2>
-      <small>{{ last === undefined ? '尚未测温' : '上次 ' + last + ' °C' }}</small>
+      <small v-if="last === undefined">点读数输入，或选常用温度</small>
+      <button v-else type="button" class="reuse" @click="digits = String(last)">沿用上次 {{ last }} °C</button>
     </div>
     <div class="display">
-      <input aria-label="当前窑温（摄氏度）" type="text" inputmode="none" maxlength="4"
-        placeholder="—" :value="digits" autocomplete="off" @focus="expanded = true" @click="expanded = true"
-        @input="typeDigits">
+      <input aria-label="当前窑温（摄氏度）" type="text" inputmode="none" v-model="digits"
+        placeholder="—" :aria-invalid="invalid" autocomplete="off" @focus="expanded = true" @click="expanded = true">
       <span>°C</span>
       <button type="button" class="icon-button" aria-label="切换数字键盘"
         :aria-expanded="expanded" @click="expanded = !expanded"><Keyboard :size="28" /></button>
@@ -65,18 +60,20 @@ function submit() {
     </div>
     <div class="four steps">
       <button v-for="delta in [-50, -10, 10, 50]" :key="delta" type="button"
-        @click="step(delta)">{{ delta > 0 ? '+' : '−' }}{{ Math.abs(delta) }}</button>
+        :disabled="invalid" @click="step(delta)">{{ delta > 0 ? '+' : '−' }}{{ Math.abs(delta) }}</button>
     </div>
-    <button type="submit" class="primary" :disabled="!digits || invalid"><Check /> 记录温度</button>
+    <button type="submit" class="primary" :disabled="busy || !digits || invalid"><Check /> 记录温度</button>
   </form>
 </template>
 
 <style scoped>
 form { display: grid; gap: 10px; }
+.row { min-height: 44px; gap: 6px; }
+.reuse { font-size: 14px; min-height: 44px; padding: 6px 10px; background: #32251d; color: #ffb485; }
 .display { display: flex; align-items: center; gap: 8px; background: #0e0e0c; padding: 0 8px; border-radius: 9px; }
 .display:focus-within { outline: 2px solid var(--ember); }
 .display input {
-  font: bold 54px/1 ui-monospace, monospace; color: var(--ember); text-align: right;
+  font: bold clamp(42px, 13vw, 54px)/1 ui-monospace, monospace; color: var(--ember); text-align: right;
   background: none; border: none; padding: 6px 0; outline: none; height: 80px;
 }
 .display span { font-size: 24px; color: var(--ember); margin-right: 8px; }
