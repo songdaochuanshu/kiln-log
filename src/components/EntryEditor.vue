@@ -19,7 +19,8 @@ const max = original.kind === 'temperature' ? 2000 : 220
 const validValue = computed(() => /^\d+$/.test(digits.value) && Number(digits.value) <= max)
 
 const timestamp = computed(() => {
-  if (!date.value || !time.value.every(part => /^\d{1,2}$/.test(part))) return null
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value)) return null
+  if (!time.value.every((part, i) => /^\d{1,2}$/.test(part) && Number(part) <= (i === 0 ? 23 : 59))) return null
   const localTime = time.value.map(part => part.padStart(2, '0')).join(':')
   // Preserve milliseconds (and order) when only the reading changed.
   if (date.value === localDate(original.at) && localTime === clock(original.at)) return original.at
@@ -43,7 +44,13 @@ const replacement = computed<Entry | null>(() => {
   return { id, at, kind: 'damper', value: operation.value }
 })
 
+function submit() {
+  // Only an explicit, confirmed deletion may send null.
+  if (!props.busy && replacement.value) emit('save', replacement.value)
+}
+
 function remove() {
+  if (props.busy) return
   if (window.confirm('删除 ' + localDate(original.at) + ' ' + clock(original.at) + ' 的「' + describe(original) + '」？此操作无法撤销。')) {
     emit('save', null)
   }
@@ -53,7 +60,7 @@ function remove() {
 <template>
   <dialog ref="dialog" aria-labelledby="edit-title" @cancel.prevent="!busy && emit('close')">
     <h2 id="edit-title">编辑记录</h2>
-    <form @submit.prevent="replacement && !busy && emit('save', replacement)">
+    <form @submit.prevent="submit">
       <div v-if="keepLegacy" class="row">
         <strong>{{ describe(original) }}</strong>
         <button type="button" @click="keepLegacy = false">改为电压</button>
@@ -70,7 +77,7 @@ function remove() {
         </button>
       </div>
       <label>记录日期
-        <input v-model="date" type="date" required>
+        <input v-model="date" type="date" required max="9999-12-31">
         <small v-if="date && date !== firingDate">跨日记录仍归入 {{ firingDate }} 这次烧制。</small>
       </label>
       <div class="choices">
@@ -92,7 +99,7 @@ function remove() {
 
 <style scoped>
 dialog {
-  width: min(94%, 420px); max-height: 90dvh; border-radius: 12px;
+  width: min(94%, 420px); max-height: 90dvh; overflow: auto; overscroll-behavior: contain; border-radius: 12px;
   background: #28241f; border: 1px solid var(--line); color: inherit;
 }
 dialog::backdrop { background: #000b; }

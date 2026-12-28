@@ -1,4 +1,4 @@
-import { openDB, type DBSchema } from 'idb'
+import { openDB, type DBSchema, type IDBPTransaction } from 'idb'
 import type { Entry, Firing } from './firing'
 
 interface KilnDB extends DBSchema {
@@ -10,29 +10,50 @@ function connect() {
     upgrade(db) {
       db.createObjectStore('firings', { keyPath: 'id' })
     },
+    terminated() { connection = undefined },
   })
 }
 
 let connection: ReturnType<typeof connect> | undefined
 function database() {
-  return connection ??= connect()
+  return connection ??= connect().catch(reason => {
+    connection = undefined
+    throw reason
+  })
+}
+
+type FiringStore = IDBPTransaction<KilnDB, ['firings'], 'readwrite'>['store']
+
+async function transaction<T>(run: (store: FiringStore) => Promise<T>) {
+  const tx = (await database()).transaction('firings', 'readwrite')
+  try {
+    const result = await run(tx.store)
+    await tx.done
+    return result
+  } catch (reason) {
+    // A failed request may also reject tx.done. Keep the original error for the UI.
+    try { tx.abort() } catch { /* Already aborted or finished. */ }
+    await tx.done.catch(() => {})
+    throw reason
+  }
 }
 
 export function newId() {
   return crypto.getRandomValues(new Uint32Array(4)).join('-')
 }
 
-export async function loadFirings() {
-  // Assign stable IDs once, even for identical events recorded in the same millisecond.
-  const tx = (await database()).transaction('firings', 'readwrite')
-  const firings = await tx.store.getAll()
-  for (const firing of firings) {
-    if (!firing.entries.some(entry => !entry.id)) continue
-    for (const entry of firing.entries) entry.id ??= newId()
-    await tx.store.put(firing)
-  }
-  await tx.done
-  return firings
+export function loadFirings() {
+  return transaction(async store => {
+    const firings = await store.getAll()
+    for (const firing of firings) {
+      firing.entries.sort((a, b) => a.at - b.at)
+      // Assign stable IDs once, even for identical events recorded in the same millisecond.
+      if (!firing.entries.some(entry => !entry.id)) continue
+      for (const entry of firing.entries) entry.id ||= newId()
+      await store.put(firing)
+    }
+    return firings
+  })
 }
 
 export async function createFiring(name: string, date: string) {
@@ -47,15 +68,16 @@ export async function removeFiring(id: string) {
   await (await database()).delete('firings', id)
 }
 
-async function writeEntries(id: string, change: (entries: Entry[]) => void) {
+function writeEntries(id: string, change: (entries: Entry[]) => void) {
   // Read the latest firing and apply just this change in one transaction.
-  const tx = (await database()).transaction('firings', 'readwrite')
-  const firing = await tx.store.get(id)
-  if (!firing) throw new Error('这次烧制已删除，请刷新页面。')
-  change(firing.entries)
-  firing.entries.sort((a, b) => a.at - b.at)
-  await Promise.all([tx.store.put(firing), tx.done])
-  return firing
+  return transaction(async store => {
+    const firing = await store.get(id)
+    if (!firing) throw new Error('这次烧制已删除，请刷新页面。')
+    change(firing.entries)
+    firing.entries.sort((a, b) => a.at - b.at)
+    await store.put(firing)
+    return firing
+  })
 }
 
 export function append(id: string, entry: Entry) {

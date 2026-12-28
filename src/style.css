@@ -33,6 +33,7 @@ button, .primary, .quiet, .icon-button, .brand, .history-link, .storage, h2 {
 button, .primary, .quiet, .icon-button {
   cursor: pointer;
   justify-content: center;
+  min-width: 44px;
   min-height: 52px;
   border: none;
   border-radius: 9px;
@@ -71,11 +72,13 @@ small { color: var(--muted); font-size: 13px; }
 .shell {
   width: min(100%, 1120px);
   margin-inline: auto;
-  padding: env(safe-area-inset-top) clamp(16px, 4.5vw, 40px) calc(42px + env(safe-area-inset-bottom));
+  --gutter: clamp(16px, 4.5vw, 40px);
+  padding: env(safe-area-inset-top) max(var(--gutter), env(safe-area-inset-right))
+    calc(42px + env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
 }
 .masthead, .row { display: flex; align-items: center; justify-content: space-between; }
 .masthead { min-height: 74px; border-bottom: 1px solid var(--line); }
-.brand { font: 800 18px ui-monospace, monospace; letter-spacing: .11em; }
+.brand { min-height: 48px; font: 800 18px ui-monospace, monospace; letter-spacing: .11em; }
 .history-link, .storage { min-height: 48px; font-size: 14px; color: #d8cdbd; }
 .history-link svg { color: var(--ember); }
 .row h2 { margin-bottom: 0; }
