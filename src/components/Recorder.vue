@@ -1,13 +1,35 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { Fan, Logs, PanelTopClose, PanelTopOpen } from 'lucide-vue-next'
 import TemperaturePad from './TemperaturePad.vue'
-import { latest, type Action, type Firing } from '../lib/firing'
+import FanPanel from './FanPanel.vue'
+import { describe, latest, legacyFan, type Action, type Firing } from '../lib/firing'
 
 const props = defineProps<{ firing: Firing }>()
-defineEmits<{ record: [action: Action, reset?: () => void] }>()
-const fan = computed(() => latest(props.firing, 'fan')?.value)
+const emit = defineEmits<{ record: [action: Action, reset?: () => void] }>()
+const fan = computed(() => latest(props.firing, 'fan'))
 const damper = computed(() => latest(props.firing, 'damper')?.value)
+const voltage = ref('')
+const validVoltage = computed(() => /^\d{1,3}$/.test(voltage.value) && Number(voltage.value) <= 220)
+const simulated = ref(false)
+const preference = 'kiln-log:fan-panel'
+try {
+  simulated.value = localStorage.getItem(preference) === 'simulated'
+} catch { /* Storage may be blocked. Keep the in-memory setting. */ }
+
+function setPanel(enabled: boolean) {
+  simulated.value = enabled
+  try {
+    localStorage.setItem(preference, enabled ? 'simulated' : 'simple')
+  } catch { /* The panel still works for this session. */ }
+}
+
+function recordVoltage(value: number) {
+  const input = voltage.value
+  emit('record', { kind: 'fan', mode: 'voltage', value }, () => {
+    if (voltage.value === input) voltage.value = ''
+  })
+}
 </script>
 
 <template>
@@ -22,13 +44,27 @@ const damper = computed(() => latest(props.firing, 'damper')?.value)
       </button>
     </div>
     <div class="row">
-      <h2><Fan /> 风机档位</h2>
-      <small>{{ fan === undefined ? '未设置' : fan === 0 ? '已关闭' : fan + ' 档' }}</small>
+      <h2><Fan /> 风机电压</h2>
+      <small>{{ fan ? describe(fan) : '未设置' }}</small>
     </div>
-    <div class="fan">
-      <button v-for="value in [0, 1, 2, 3, 4, 5]" :key="value" :aria-pressed="fan === value"
-        @click="$emit('record', { kind: 'fan', value })">{{ value || '关' }}</button>
+    <div class="modes" role="group" aria-label="风机面板">
+      <button :aria-pressed="!simulated" @click="setPanel(false)">精简版</button>
+      <button :aria-pressed="simulated" @click="setPanel(true)">模拟版</button>
     </div>
+    <FanPanel v-if="simulated" :value="fan && !legacyFan(fan) ? fan.value : undefined"
+      @record="recordVoltage" />
+    <template v-else>
+      <div class="fan">
+        <button v-for="value in [0, 100, 120, 130, 150, 180, 200, 220]" :key="value"
+          :aria-pressed="fan?.value === value" @click="recordVoltage(value)">{{ value || '0 关' }}</button>
+      </div>
+      <form class="custom" @submit.prevent="validVoltage && recordVoltage(Number(voltage))">
+        <input v-model="voltage" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off"
+          aria-label="自定义风机电压（V）" placeholder="自定义 0–220V" required pattern="[0-9]{1,3}">
+        <button type="submit" class="primary" :disabled="!validVoltage">记录电压</button>
+      </form>
+      <p v-if="voltage && !validVoltage" role="alert">请输入 0 到 220 之间的整数。</p>
+    </template>
   </section>
 </template>
 
@@ -37,8 +73,12 @@ const damper = computed(() => latest(props.firing, 'damper')?.value)
 .quick { padding: 18px 0 22px; }
 .quick button { min-height: 84px; flex-direction: column; padding-inline: 0; font-size: 18px; }
 .wood { background: #4a2817; color: #ffb474; border: 1px solid #965024; }
-.fan { margin-top: 12px; }
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+.fan { grid-template-columns: repeat(4, 1fr); }
 .fan button { font-size: 21px; padding-inline: 0; min-height: 56px; }
 button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ember); color: var(--ember); background: #372219; }
-@media (min-width: 365px) { .fan { grid-template-columns: repeat(6, 1fr); } }
+.custom { display: flex; gap: 8px; margin-top: 10px; }
+.custom input, .custom button { min-height: 58px; font-size: 18px; }
+.custom input { flex: 1; padding-inline: 10px; }
+p { color: #ff9c80; }
 </style>

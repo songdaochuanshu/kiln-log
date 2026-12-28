@@ -22,7 +22,7 @@ onMounted(() => {
       <div class="hero-title">
         <div class="kicker">WOOD FIRING JOURNAL</div>
         <h1>柴烧窑温录</h1>
-        <p>记录窑温、风机、添柴与闸板动作</p>
+        <p>记录窑温、风机电压、添柴与闸板动作</p>
       </div>
     </section>
 
