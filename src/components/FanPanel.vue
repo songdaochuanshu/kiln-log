@@ -1,60 +1,86 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { legacyFan, type Entry } from '../lib/firing'
 
-const props = defineProps<{ value?: number }>()
+const props = defineProps<{ entry?: Extract<Entry, { kind: 'fan' }>; busy: boolean; message?: string }>()
 const emit = defineEmits<{ record: [voltage: number] }>()
 const preview = ref<number>()
+const pending = ref<number>()
 const armed = ref(false)
-const reading = computed(() => preview.value ?? props.value ?? 0)
-const powered = computed(() => armed.value || reading.value > 0)
-const digits = computed(() => String(reading.value).padStart(3, ' '))
+const powered = computed(() => pending.value !== undefined ? pending.value > 0 : armed.value || !!props.entry?.value)
+const disabled = computed(() => !powered.value || props.busy || pending.value !== undefined)
+const saved = computed(() => props.entry && !legacyFan(props.entry) ? props.entry.value : undefined)
+const reading = computed(() => preview.value ?? pending.value ?? (armed.value ? undefined : saved.value))
+const digits = computed(() => reading.value === undefined ? '---' : String(reading.value).padStart(3, ' '))
+const confirmation = computed(() => !armed.value && pending.value === undefined && preview.value === undefined
+  ? props.message : undefined)
+const hint = computed(() => {
+  if (pending.value !== undefined) return '正在保存…'
+  if (preview.value !== undefined) return '松手记录一次'
+  if (armed.value) return '已开，请调节电压'
+  return powered.value ? '拖动旋钮或点刻度，松手记录一次' : '请先打开电源，再调节电压'
+})
 // Segments a–g clockwise from the top, with g across the middle.
 const segments = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg']
 const bars = ['translate(4 0)', 'translate(32 4) rotate(90)', 'translate(32 32) rotate(90)',
   'translate(4 56)', 'translate(5 32) rotate(90)', 'translate(5 4) rotate(90)', 'translate(4 28)']
 const scale = Array.from({ length: 45 }, (_, i) => i * 5)
-const angle = (value: number) => value * 270 / 220 - 135
-let pointer: { id: number; x: number; y: number; moved: boolean } | undefined
+const limit = 135
+const degreesPerVolt = 2 * limit / 220
+const angle = (value: number) => value * degreesPerVolt - limit
+let pointer: { id: number; x: number; y: number; moved: boolean; degrees?: number } | undefined
 
-watch(() => props.value, () => { armed.value = false })
+function cancel() {
+  pointer = undefined
+  preview.value = undefined
+}
+onMounted(() => window.addEventListener('resize', cancel))
+onUnmounted(() => window.removeEventListener('resize', cancel))
+// Keep the chosen setting visible through the write. On failure the stored value is unchanged.
+watch(() => props.busy, busy => {
+  if (busy || pending.value === undefined) return
+  if (props.message) armed.value = false
+  pending.value = undefined
+})
+watch([() => props.entry?.id, saved], () => {
+  cancel()
+  armed.value = false
+})
 
 function power() {
-  if (pointer !== undefined) return
-  if (powered.value) {
-    armed.value = false
-    emit('record', 0)
-  } else {
-    // Switching on alone tells us nothing about the actual output.
-    armed.value = true
-  }
+  if (pointer || props.busy || pending.value !== undefined) return
+  if (powered.value) commit(0)
+  else armed.value = true
 }
 
 function adjust(event: PointerEvent) {
   if (!pointer || event.pointerId !== pointer.id) return
-  if (event.type === 'pointermove' && !pointer.moved) {
-    // Keep a tap on a printed number exact despite slight finger movement.
+  const tap = event.type === 'pointerdown'
+  if (!tap && !pointer.moved) {
+    // Preserve an exact tap even when the finger shifts a little on release.
     if (Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) < 5) return
     pointer.moved = true
   }
   const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  if (!box.width || !box.height) return
   const x = event.clientX - box.left - box.width / 2
   const y = event.clientY - box.top - box.height / 2
   const radius = Math.hypot(x, y) / box.width
   if (radius < 0.06) return
-  const degrees = Math.atan2(x, -y) * 180 / Math.PI
-  // Keep the knob at its stop when a finger crosses the gap below the dial.
-  if (Math.abs(degrees) > 145) {
-    if (preview.value !== undefined) preview.value = preview.value < 110 ? 0 : 220
-    return
-  }
-  const volts = Math.max(0, Math.min(220, (degrees + 135) * 220 / 270))
-  // A press on the printed numbers selects that mark exactly.
-  preview.value = event.type === 'pointerdown' && radius >= 0.37
-    ? Math.round(volts / 20) * 20 : Math.round(volts)
+  let degrees = Math.atan2(x, -y) * 180 / Math.PI
+  // Unwrap ±180° so turning past a stop cannot jump to the opposite end.
+  if (pointer.degrees !== undefined) {
+    degrees += 360 * Math.round((pointer.degrees - degrees) / 360)
+  } else if (Math.abs(degrees) > limit + 5) return
+  pointer.degrees = degrees
+  const volts = (degrees + limit) / degreesPerVolt
+  // Number taps select major marks, tick taps select minor marks, drags use whole volts.
+  const step = !tap ? 1 : radius >= 0.37 ? 20 : radius >= 0.30 ? 5 : 1
+  preview.value = Math.max(0, Math.min(220, Math.round(volts / step) * step))
 }
 
 function begin(event: PointerEvent) {
-  if (pointer !== undefined || event.button !== 0) return
+  if (disabled.value || pointer || !event.isPrimary || event.button !== 0) return
   const dial = event.currentTarget as HTMLElement
   dial.setPointerCapture(event.pointerId)
   pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false }
@@ -63,17 +89,16 @@ function begin(event: PointerEvent) {
 
 function finish(event: PointerEvent) {
   if (event.pointerId !== pointer?.id) return
-  pointer = undefined
-  if (event.type === 'pointerup' && preview.value !== undefined) {
-    armed.value = false
-    emit('record', preview.value)
-  }
-  preview.value = undefined
+  if (event.type === 'pointerup') {
+    adjust(event)
+    pointer = undefined
+    commit()
+  } else cancel()
 }
 
 function key(event: KeyboardEvent) {
-  if (pointer !== undefined) return
-  const value = reading.value
+  if (disabled.value || pointer) return
+  const value = reading.value ?? 0
   const keys: Record<string, number> = {
     ArrowRight: value + 1, ArrowUp: value + 1, ArrowLeft: value - 1, ArrowDown: value - 1,
     Home: 0, End: 220,
@@ -83,11 +108,13 @@ function key(event: KeyboardEvent) {
   preview.value = Math.min(220, Math.max(0, keys[event.key]))
 }
 
-function commitKey() {
-  if (pointer !== undefined || preview.value === undefined) return
-  emit('record', preview.value)
+function commit(value = preview.value) {
+  if (pointer || value === undefined) return
+  if (!disabled.value) {
+    pending.value = value
+    emit('record', value)
+  }
   preview.value = undefined
-  armed.value = false
 }
 </script>
 
@@ -96,28 +123,29 @@ function commitKey() {
     <div class="model">DMD-4000W <span>AC 0–220V</span></div>
     <div class="controls">
       <div class="meter">
-        <svg viewBox="0 0 154 78" role="img" :aria-label="'输出电压 ' + reading + 'V'">
+        <svg viewBox="0 0 154 78" role="img" :aria-label="reading === undefined ? '电压未设置' : '输出电压 ' + reading + 'V'">
           <g v-for="(digit, i) in digits" :key="i" :transform="'translate(' + (9 + 39*i) + ' 8) skewX(-3)'">
             <polygon v-for="(bar, j) in bars" :key="j" :transform="bar"
               points="0,2.5 2.5,0 21,0 23.5,2.5 21,5 2.5,5"
-              :class="{ lit: digit !== ' ' && segments[Number(digit)].includes('abcdefg'[j]) }" />
+              :class="{ lit: digit === '-' ? j === 6 : digit !== ' ' && segments[Number(digit)]?.includes('abcdefg'[j]) }" />
           </g>
           <text class="lit" x="127" y="67">V</text>
         </svg>
         输出电压
       </div>
       <div class="power">
-        开
-        <button role="switch" aria-label="风机电源" :aria-checked="powered" @click="power">
+        <span :class="{ active: powered }">开</span>
+        <button role="switch" aria-label="风机电源" :aria-checked="powered" :disabled="busy" @click="power">
           <span>Ⅰ</span><span>O</span>
         </button>
-        关
+        <span :class="{ active: !powered }">关</span>
       </div>
     </div>
-    <div class="dial" role="slider" tabindex="0" aria-label="风机电压调节" aria-valuemin="0"
-      aria-valuemax="220" :aria-valuenow="reading" :aria-valuetext="reading + 'V'"
+    <div class="dial" role="slider" :tabindex="disabled ? -1 : 0" :aria-disabled="disabled"
+      aria-label="风机电压调节" aria-valuemin="0" aria-valuemax="220"
+      :aria-valuenow="reading ?? 0" :aria-valuetext="reading === undefined ? '未设置' : reading + 'V'"
       @pointerdown="begin" @pointermove="adjust" @pointerup="finish" @pointercancel="finish"
-      @lostpointercapture="finish" @keydown="key" @keyup="commitKey" @blur="commitKey">
+      @lostpointercapture="finish" @keydown="key" @keyup="commit()" @blur="commit()">
       <svg viewBox="-150 -150 300 300" aria-hidden="true">
         <g v-for="value in scale" :key="value" :transform="'rotate(' + angle(value) + ')'">
           <path :d="value % 20 ? 'M0 -92 V-100' : 'M0 -92 V-109'"
@@ -126,11 +154,16 @@ function commitKey() {
             y="5" text-anchor="middle" fill="currentColor">{{ value }}</text>
         </g>
       </svg>
-      <div class="knob"><div class="index" :style="{ transform: 'rotate(' + angle(reading) + 'deg)' }"></div></div>
+      <div class="knob">
+        <div v-if="reading !== undefined" class="index" :style="{ transform: 'rotate(' + angle(reading) + 'deg)' }"></div>
+      </div>
       <strong>电压调节</strong>
     </div>
   </div>
-  <small class="hint">{{ armed && preview === undefined ? '已开，请调节电压' : '拖动旋钮或点刻度，松手记录一次' }}</small>
+  <small class="hint">
+    <span class="active" role="status">{{ confirmation }}</span>
+    <span v-if="!confirmation">{{ hint }}</span>
+  </small>
 </template>
 
 <style scoped>
@@ -159,7 +192,8 @@ function commitKey() {
   fill: #461012; font: bold 22px monospace;
 }
 .lit { fill: #ff4737; filter: drop-shadow(0 0 3px #ff0000); }
-.power { font-size: 14px; }
+.power { font-size: 14px; color: var(--muted); }
+.active { color: var(--ember); font-weight: 750; }
 .power button {
   display: grid; gap: 0; margin: 4px auto; padding: 0; width: 52px; height: 78px;
   border: 5px solid #080808; border-radius: 6px; color: #fff6df; font: bold 20px Arial;
@@ -175,6 +209,8 @@ function commitKey() {
   cursor: grab; touch-action: none; border-radius: 50%; -webkit-user-select: none;
 }
 .dial:active { cursor: grabbing; }
+.dial[aria-disabled=true] { cursor: default; touch-action: pan-y; }
+.dial > * { pointer-events: none; }
 .dial svg { display: block; width: 100%; font: bold 16px Arial; }
 .dial strong { position: absolute; bottom: 9%; left: 0; right: 0; }
 .knob {

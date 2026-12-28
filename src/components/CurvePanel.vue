@@ -5,7 +5,7 @@ import { drawCurve } from '../lib/curve'
 import { latest, peak, type Firing } from '../lib/firing'
 import ExportActions from './ExportActions.vue'
 
-const props = defineProps<{ firing: Firing; others: Firing[] }>()
+const props = defineProps<{ firing: Firing; others: Firing[]; busy: boolean }>()
 const emit = defineEmits<{ error: [message: string] }>()
 const canvas = ref<HTMLCanvasElement>()
 const comparison = ref('')
@@ -16,7 +16,7 @@ let observer: ResizeObserver
 
 function draw() {
   const el = canvas.value
-  if (!el || !el.clientWidth) return
+  if (!el || !el.clientWidth || !el.clientHeight) return
   const ctx = el.getContext('2d')
   if (!ctx) return
   const ratio = Math.min(devicePixelRatio || 1, 3)
@@ -50,11 +50,11 @@ watch([() => props.firing, other], draw, { flush: 'post' })
     </div>
     <div class="legend">
       <span class="temperature">● 窑温</span><span class="wood">▲ 添柴</span>
-      <span class="fan">■ 风机电压</span><span class="damper">◆ 闸板</span>
+      <span class="fan">■ 风机</span><span class="damper">◆ 闸板</span>
       <span v-if="other">┄ 历史</span>
     </div>
     <small>从新建时或更早的首笔记录起计时。测温区间外的操作标在时间轴上。</small>
-    <ExportActions :firing="firing" :other="other" @error="emit('error', $event)" />
+    <ExportActions :firing="firing" :other="other" :busy="busy" @error="emit('error', $event)" />
   </section>
 </template>
 

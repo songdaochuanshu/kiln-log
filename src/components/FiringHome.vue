@@ -4,7 +4,7 @@ import { ArrowRight, Database, History, Plus, Trash2 } from 'lucide-vue-next'
 import { localDate, peak, type Firing } from '../lib/firing'
 import KilnArt from './KilnArt.vue'
 
-defineProps<{ firings: Firing[]; busy: boolean }>()
+defineProps<{ firings: Firing[]; busy: boolean; message?: string }>()
 defineEmits<{ start: [name: string, date: string]; discard: [firing: Firing] }>()
 const name = ref('')
 const date = ref(localDate())
@@ -41,7 +41,7 @@ onMounted(() => {
     </section>
 
     <section id="history" ref="history" class="history">
-      <h2><History /> 烧制历史 <small>{{ firings.length }} 次</small></h2>
+      <h2><History /> 烧制历史 <small role="status">{{ message || firings.length + ' 次' }}</small></h2>
       <p v-if="!firings.length" class="empty">尚无烧制记录，开始第一窑后会显示在这里。</p>
       <article v-for="firing in firings" :key="firing.id">
         <a :href="'#view/' + firing.id" class="summary">

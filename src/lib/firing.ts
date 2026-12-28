@@ -4,7 +4,7 @@ export type Action =
   | { kind: 'wood' }
   | { kind: 'damper'; value: '开' | '关' }
 
-// Old fan readings have no mode. A newly entered voltage of 1–5 is unambiguous.
+// Only explicitly marked readings are voltages, including 0 V.
 type LegacyFan = { kind: 'fan'; value: number; mode?: undefined }
 export type Entry = (Action | LegacyFan) & { id: string; at: number }
 export interface Firing {
@@ -20,15 +20,15 @@ export const labels = {
 }
 
 export function legacyFan(entry: Entry) {
-  return entry.kind === 'fan' && !entry.mode && entry.value >= 1 && entry.value <= 5
+  return entry.kind === 'fan' && entry.mode !== 'voltage'
 }
 
 export function describe(entry: Entry) {
   switch (entry.kind) {
     case 'temperature': return entry.value + ' °C'
     case 'fan':
-      if (legacyFan(entry)) return '风机（旧值 ' + entry.value + '）'
-      return entry.value ? '风机 ' + entry.value + 'V' : '风机关闭'
+      if (legacyFan(entry)) return '风机旧档位 ' + entry.value + (entry.value === 0 ? '（关）' : '')
+      return entry.value ? '风机 ' + entry.value + 'V' : '风机关闭 0V'
     case 'wood': return '添柴'
     case 'damper': return '闸板' + (entry.value === '开' ? '打开' : '关闭')
   }
@@ -59,7 +59,7 @@ function pad(number: number) {
 
 export function localDate(time = Date.now()) {
   const date = new Date(time)
-  return [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join('-')
+  return [String(date.getFullYear()).padStart(4, '0'), pad(date.getMonth() + 1), pad(date.getDate())].join('-')
 }
 
 export function clock(time: number) {

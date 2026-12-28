@@ -2,24 +2,27 @@ import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { describe, lastUpdate, type Action, type Entry, type Firing } from './lib/firing'
 import { append, createFiring, loadFirings, newId, removeFiring, reviseEntry } from './lib/storage'
 
+type NoticeArea = 'home' | 'recorder' | 'fan' | 'timeline'
+
 export function useLog() {
   const firings = shallowRef<Firing[]>([])
   const status = ref<'loading' | 'ready' | 'unavailable'>('loading')
   const route = ref(location.hash)
-  const message = ref('')
+  const message = ref<Partial<Record<NoticeArea, string>>>({})
   const error = ref('')
   const saving = ref(0)
   const active = computed(() => firings.value.find(f => f.id === route.value.split('/')[1]))
   const recording = computed(() => route.value.startsWith('#record/'))
   let timer: number
 
-  function notify(text: string) {
+  function notify(area: NoticeArea, text: string) {
     window.clearTimeout(timer)
-    message.value = text
-    timer = window.setTimeout(() => { message.value = '' }, 1600)
+    message.value = { [area]: text }
+    timer = window.setTimeout(() => { message.value = {} }, 1800)
   }
 
   function navigate() {
+    message.value = {}
     route.value = location.hash
     if (location.hash !== '#history') window.scrollTo(0, 0)
   }
@@ -46,10 +49,13 @@ export function useLog() {
   })
 
   async function save(write: () => Promise<void>) {
+    if (!saving.value) error.value = ''
+    message.value = {}
     saving.value++
     try {
       await write()
     } catch (reason) {
+      message.value = {}
       error.value = reason instanceof Error && reason.message.includes('已删除')
         ? reason.message : '保存失败，请检查浏览器存储权限和剩余空间后重试。'
     } finally {
@@ -61,7 +67,7 @@ export function useLog() {
     if (!name.trim() || !date || saving.value) return
     return save(async () => {
       const firing = await createFiring(name.trim(), date)
-      firings.value = [firing, ...firings.value]
+      replaceFiring(firing)
       location.hash = 'record/' + firing.id
     })
   }
@@ -78,18 +84,19 @@ export function useLog() {
     return save(async () => {
       replaceFiring(await append(firing.id, entry))
       onSaved?.()
-      notify(describe(entry) + ' · 已保存')
+      if (active.value?.id !== firing.id) return
+      if (entry.kind === 'fan') notify('fan', '已记录 · ' + describe(entry))
+      else notify('recorder', describe(entry) + ' · 已保存')
     })
   }
 
   function revise(entryId: string, replacement: Entry | null, onSaved: () => void) {
     const firing = active.value
     if (!firing || saving.value) return
-    error.value = ''
     return save(async () => {
       replaceFiring(await reviseEntry(firing.id, entryId, replacement))
       onSaved()
-      notify(replacement ? '已保存修改' : '已删除记录')
+      if (active.value?.id === firing.id) notify('timeline', replacement ? '已保存修改' : '已删除记录')
     })
   }
 
@@ -98,7 +105,7 @@ export function useLog() {
     return save(async () => {
       await removeFiring(firing.id)
       firings.value = firings.value.filter(f => f.id !== firing.id)
-      notify('已删除烧制')
+      notify('home', '已删除烧制')
     })
   }
 

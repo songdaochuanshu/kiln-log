@@ -4,7 +4,7 @@ import { Download, FileSpreadsheet, ImageDown, Share2, X } from 'lucide-vue-next
 import { download, exportCsv, poster } from '../lib/export'
 import type { Firing } from '../lib/firing'
 
-const props = defineProps<{ firing: Firing; other?: Firing }>()
+const props = defineProps<{ firing: Firing; other?: Firing; busy: boolean }>()
 const emit = defineEmits<{ error: [message: string] }>()
 const dialog = ref<HTMLDialogElement>()
 const pending = ref(false)
@@ -21,11 +21,24 @@ function clear() {
 }
 onBeforeUnmount(clear)
 
+function saveCsv() {
+  try {
+    exportCsv(props.firing)
+  } catch {
+    emit('error', 'CSV 导出失败，请重试。')
+  }
+}
+
 async function createImage() {
   pending.value = true
   try {
-    const file = await poster(props.firing, props.other)
+    const { firing, other } = props
+    const file = await poster(firing, other)
     if (!dialog.value) return
+    if (props.busy || firing !== props.firing || other !== props.other) {
+      emit('error', '记录或对比曲线已变化，请重新生成长图。')
+      return
+    }
     image.value = file
     url.value = URL.createObjectURL(file)
     shareable.value = navigator.canShare?.({ files: [file] }) ?? false
@@ -50,10 +63,10 @@ async function share() {
 
 <template>
   <div class="actions">
-    <button :disabled="!firing.entries.length" @click="exportCsv(firing)">
+    <button :disabled="busy || !firing.entries.length" @click="saveCsv">
       <FileSpreadsheet :size="19" /> 导出 CSV
     </button>
-    <button :disabled="!firing.entries.length || pending" @click="createImage">
+    <button :disabled="busy || !firing.entries.length || pending" @click="createImage">
       <ImageDown :size="19" />{{ pending ? '绘制中…' : '曲线长图' }}
     </button>
   </div>

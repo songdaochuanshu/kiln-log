@@ -29,7 +29,7 @@ const icon = import.meta.env.BASE_URL + 'kiln.svg'
     <main v-else-if="status === 'unavailable'" class="empty">
       无法打开本机数据库，请允许浏览器存储数据后刷新页面。
     </main>
-    <FiringHome v-else-if="!active" :firings="firings" :busy="saving > 0"
+    <FiringHome v-else-if="!active" :firings="firings" :busy="saving > 0" :message="message.home"
       @start="start" @discard="discard" />
     <main v-else :key="active.id">
       <div class="session-heading">
@@ -42,16 +42,16 @@ const icon = import.meta.env.BASE_URL + 'kiln.svg'
         <a v-else class="primary" :href="'#record/' + active.id"><PencilLine :size="18" />继续记录</a>
       </div>
       <div :class="{ workspace: recording }">
-        <Recorder v-if="recording" :firing="active" @record="record" />
+        <Recorder v-if="recording" :firing="active" :busy="saving > 0" :message="message.recorder"
+          :fan-message="message.fan" @record="record" />
         <div class="review">
-          <CurvePanel :firing="active" :others="others" @error="error = $event" />
-          <Timeline :firing="active" :busy="saving > 0" :error="error" @revise="revise" />
+          <CurvePanel :firing="active" :others="others" :busy="saving > 0" @error="error = $event" />
+          <Timeline :firing="active" :busy="saving > 0" :error="error" :message="message.timeline" @revise="revise" />
         </div>
       </div>
     </main>
     <aside v-if="error" role="alert" class="toast failure">
       {{ error }}<button aria-label="关闭提示" @click="error = ''"><X /></button>
     </aside>
-    <div v-else-if="message" role="status" class="toast">{{ message }}</div>
   </div>
 </template>

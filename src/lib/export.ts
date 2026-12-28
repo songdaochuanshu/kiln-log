@@ -18,7 +18,7 @@ export function download(blob: Blob, name: string) {
 export function exportCsv(firing: Firing) {
   // Quote fields and prevent a firing name from being interpreted as a formula.
   function quote(value: string | number) {
-    const safe = String(value).replace(/^(?=\s*[=+@-])/, "'")
+    const safe = typeof value === 'number' ? String(value) : value.replace(/^(?=\s*[=+@-])/, "'")
     return '"' + safe.replaceAll('"', '""') + '"'
   }
   const rows = firing.entries.map(entry => [
@@ -62,7 +62,7 @@ export async function poster(firing: Firing, other?: Firing) {
   const kinds = ['wood', 'fan', 'damper'] as const
   kinds.forEach((kind, i) => {
     marker(ctx, kind, 162 + i * 118, 571, 8)
-    text(labels[kind], 178 + i * 118, 577, 17, colors[kind])
+    text(kind === 'fan' ? '风机' : labels[kind], 178 + i * 118, 577, 17, colors[kind])
   })
   text(other ? '虚线对比  ' + other.date + '  ' + other.name : '从新建时或更早的首笔记录起计时', 36, 616, 16, colors.muted)
   text('测温区间外的操作标在时间轴上', 36, 644, 16, colors.muted)
@@ -70,7 +70,7 @@ export async function poster(firing: Firing, other?: Firing) {
   rows.forEach((entry, index) => {
     const y = 748 + index * 46
     text(localDate(entry.at) + '    ' + clock(entry.at), 36, y, 17, colors.muted)
-    text(describe(entry), 330, y, 20, colors[entry.kind])
+    text(describe(entry), 300, y, 20, colors[entry.kind], 204)
   })
 
   const blob = await new Promise<Blob>((resolve, reject) => {

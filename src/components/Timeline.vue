@@ -4,7 +4,7 @@ import { Fan, ListOrdered, Logs, PanelTop, PencilLine, Thermometer } from 'lucid
 import { clock, describe, localDate, type Entry, type Firing } from '../lib/firing'
 import EntryEditor from './EntryEditor.vue'
 
-const props = defineProps<{ firing: Firing; busy: boolean; error: string }>()
+const props = defineProps<{ firing: Firing; busy: boolean; error: string; message?: string }>()
 const emit = defineEmits<{ revise: [entryId: string, replacement: Entry | null, onSaved: () => void] }>()
 const editing = shallowRef<Entry>()
 const icons = { fan: Fan, wood: Logs, damper: PanelTop, temperature: Thermometer }
@@ -18,7 +18,10 @@ function save(replacement: Entry | null) {
 
 <template>
   <section class="timeline">
-    <h2><ListOrdered /> 事件时间线</h2>
+    <div class="row">
+      <h2><ListOrdered /> 事件时间线</h2>
+      <small role="status">{{ message }}</small>
+    </div>
     <p v-if="!recent.length" class="empty">记录温度或点按一次操作，时间会自动记下。</p>
     <ol v-else>
       <li v-for="entry in recent" :key="entry.id">
@@ -41,6 +44,8 @@ function save(replacement: Entry | null) {
 
 <style scoped>
 .timeline { border-top: 1px solid var(--line); padding-top: 24px; margin-top: 24px; }
+.row { margin-bottom: 20px; }
+[role=status] { color: var(--ember); }
 ol { list-style: none; padding: 0; }
 li { border-bottom: 1px solid #302c28; }
 .event {
