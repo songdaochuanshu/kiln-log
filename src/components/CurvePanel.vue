@@ -50,10 +50,10 @@ watch([() => props.firing, other], draw, { flush: 'post' })
     </div>
     <div class="legend">
       <span class="temperature">● 窑温</span><span class="wood">▲ 添柴</span>
-      <span class="fan">■ 风机</span><span class="damper">◆ 闸板</span>
+      <span class="fan">■ 风机电压</span><span class="damper">◆ 闸板</span>
       <span v-if="other">┄ 历史</span>
     </div>
-    <small>从新建时起计时，测温区间外的操作标在时间轴上。</small>
+    <small>从新建时或更早的首笔记录起计时。测温区间外的操作标在时间轴上。</small>
     <ExportActions :firing="firing" :other="other" @error="emit('error', $event)" />
   </section>
 </template>

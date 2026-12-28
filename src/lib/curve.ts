@@ -13,6 +13,10 @@ function readings(firing: Firing) {
   return firing.entries.filter((e): e is Reading => e.kind === 'temperature')
 }
 
+function curveStart(firing: Firing) {
+  return Math.min(firing.started, firing.entries[0]?.at ?? firing.started)
+}
+
 export function marker(ctx: Context, kind: Operation, x: number, y: number, radius = 6) {
   ctx.save()
   ctx.translate(x, y)
@@ -39,8 +43,10 @@ export function drawCurve(ctx: Context, width: number, height: number, firing: F
   const reference = other ? readings(other) : []
   const maximum = Math.max(peak(firing) ?? 0, other ? peak(other) ?? 0 : 0)
   const top = maximum === 0 ? 1200 : Math.ceil(maximum / 200) * 200
-  const duration = Math.max(4000, lastUpdate(firing) - firing.started,
-    other ? lastUpdate(other) - other.started : 0)
+  const start = curveStart(firing)
+  const otherStart = other ? curveStart(other) : 0
+  const duration = Math.max(4000, lastUpdate(firing) - start,
+    other ? lastUpdate(other) - otherStart : 0)
   const seconds = duration < 3600000
   const unit = seconds ? 1000 : 60000
   const intervals = width < 360 ? 3 : 4
@@ -90,8 +96,8 @@ export function drawCurve(ctx: Context, width: number, height: number, firing: F
     ctx.restore()
   }
 
-  if (other) trace(reference, other.started, true)
-  trace(points, firing.started, false)
+  if (other) trace(reference, otherStart, true)
+  trace(points, start, false)
 
   // Actions share the trace's interpolated position, never a stored temperature.
   // Outside the measured interval, place them in the strip below the baseline.
@@ -106,7 +112,7 @@ export function drawCurve(ctx: Context, width: number, height: number, firing: F
       const ratio = (event.at - before.at) / (after.at - before.at)
       vertical = y(before.value + (after.value - before.value) * ratio)
     }
-    marker(ctx, event.kind, x(event.at - firing.started), vertical)
+    marker(ctx, event.kind, x(event.at - start), vertical)
   }
   ctx.restore()
 }

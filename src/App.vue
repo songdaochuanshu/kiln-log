@@ -7,7 +7,7 @@ import Recorder from './components/Recorder.vue'
 import CurvePanel from './components/CurvePanel.vue'
 import Timeline from './components/Timeline.vue'
 
-const { active, recording, status, saving, firings, message, error, start, record, discard } = useLog()
+const { active, recording, status, saving, firings, message, error, start, record, revise, discard } = useLog()
 const others = computed(() => firings.value.filter(f => f.id !== active.value?.id))
 const icon = import.meta.env.BASE_URL + 'kiln.svg'
 </script>
@@ -45,7 +45,7 @@ const icon = import.meta.env.BASE_URL + 'kiln.svg'
         <Recorder v-if="recording" :firing="active" @record="record" />
         <div class="review">
           <CurvePanel :firing="active" :others="others" @error="error = $event" />
-          <Timeline :firing="active" />
+          <Timeline :firing="active" :busy="saving > 0" :error="error" @revise="revise" />
         </div>
       </div>
     </main>

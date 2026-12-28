@@ -1,6 +1,6 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import { describe, lastUpdate, type Action, type Firing } from './lib/firing'
-import { append, createFiring, loadFirings, removeFiring } from './lib/storage'
+import { describe, lastUpdate, type Action, type Entry, type Firing } from './lib/firing'
+import { append, createFiring, loadFirings, newId, removeFiring, reviseEntry } from './lib/storage'
 
 export function useLog() {
   const firings = shallowRef<Firing[]>([])
@@ -66,15 +66,30 @@ export function useLog() {
     })
   }
 
+  function replaceFiring(updated: Firing) {
+    firings.value = [updated, ...firings.value.filter(f => f.id !== updated.id)]
+      .sort((a, b) => lastUpdate(b) - lastUpdate(a))
+  }
+
   function record(action: Action, onSaved?: () => void) {
     const firing = active.value
     if (!firing || !recording.value) return
-    const entry = { ...action, at: Date.now() }
+    const entry = { ...action, id: newId(), at: Date.now() }
     return save(async () => {
-      const updated = await append(firing.id, entry)
-      firings.value = [updated, ...firings.value.filter(f => f.id !== updated.id)]
+      replaceFiring(await append(firing.id, entry))
       onSaved?.()
       notify(describe(entry) + ' · 已保存')
+    })
+  }
+
+  function revise(entryId: string, replacement: Entry | null, onSaved: () => void) {
+    const firing = active.value
+    if (!firing || saving.value) return
+    error.value = ''
+    return save(async () => {
+      replaceFiring(await reviseEntry(firing.id, entryId, replacement))
+      onSaved()
+      notify(replacement ? '已保存修改' : '已删除记录')
     })
   }
 
@@ -87,5 +102,5 @@ export function useLog() {
     })
   }
 
-  return { active, recording, status, saving, firings, message, error, start, record, discard }
+  return { active, recording, status, saving, firings, message, error, start, record, revise, discard }
 }
