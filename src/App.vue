@@ -2,12 +2,13 @@
 import { computed } from 'vue'
 import { ArrowLeft, Database, History, PencilLine, X } from 'lucide-vue-next'
 import { useLog } from './useLog'
+import OfflineStatus from './components/OfflineStatus.vue'
 import FiringHome from './components/FiringHome.vue'
 import Recorder from './components/Recorder.vue'
 import CurvePanel from './components/CurvePanel.vue'
 import Timeline from './components/Timeline.vue'
 
-const { active, recording, status, saving, firings, message, error, start, record, revise, discard } = useLog()
+const { active, recording, status, saving, firings, message, error, start, record, revise, restore, discard } = useLog()
 const others = computed(() => firings.value.filter(f => f.id !== active.value?.id))
 const icon = import.meta.env.BASE_URL + 'kiln.svg'
 </script>
@@ -15,9 +16,12 @@ const icon = import.meta.env.BASE_URL + 'kiln.svg'
 <template>
   <div class="shell">
     <header class="masthead">
-      <a class="brand" href="#home" aria-label="窑温录首页">
-        <img :src="icon" width="34" height="34" alt=""> KILN LOG
-      </a>
+      <div>
+        <a class="brand" href="#home" aria-label="窑温录首页">
+          <img :src="icon" width="34" height="34" alt=""> KILN LOG
+        </a>
+        <OfflineStatus />
+      </div>
       <span v-if="active" class="storage">
         <Database :size="16" />{{ saving ? '正在保存…' : '本机存储' }}
       </span>
@@ -30,7 +34,7 @@ const icon = import.meta.env.BASE_URL + 'kiln.svg'
       无法打开本机数据库，请允许浏览器存储数据后刷新页面。
     </main>
     <FiringHome v-else-if="!active" :firings="firings" :busy="saving > 0" :message="message.home"
-      @start="start" @discard="discard" />
+      :backup-message="message.backup" @start="start" @discard="discard" @restore="restore" />
     <main v-else :key="active.id">
       <div class="session-heading">
         <a href="#home" class="icon-button" aria-label="返回首页"><ArrowLeft /></a>
@@ -46,7 +50,7 @@ const icon = import.meta.env.BASE_URL + 'kiln.svg'
           :fan-message="message.fan" @record="record" />
         <div class="review">
           <CurvePanel :firing="active" :others="others" :busy="saving > 0" @error="error = $event" />
-          <Timeline :firing="active" :busy="saving > 0" :error="error" :message="message.timeline" @revise="revise" />
+          <Timeline :firing="active" :recording="recording" :busy="saving > 0" :error="error" :message="message.timeline" @revise="revise" />
         </div>
       </div>
     </main>

@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb'
-import type { Entry, Firing } from './firing'
+import { sameEntry, type Entry, type Firing } from './firing'
 
 interface KilnDB extends DBSchema {
   firings: { key: string; value: Firing }
@@ -43,17 +43,31 @@ export function newId() {
 }
 
 export function loadFirings() {
+  return transaction(readFirings)
+}
+
+export function restoreFirings(firings: Firing[]) {
   return transaction(async store => {
-    const firings = await store.getAll()
+    let added = 0
     for (const firing of firings) {
-      firing.entries.sort((a, b) => a.at - b.at)
-      // Assign stable IDs once, even for identical events recorded in the same millisecond.
-      if (!firing.entries.some(entry => !entry.id)) continue
-      for (const entry of firing.entries) entry.id ||= newId()
-      await store.put(firing)
+      if (await store.getKey(firing.id) !== undefined) continue
+      await store.add(firing)
+      added++
     }
-    return firings
+    return { added, all: await readFirings(store) }
   })
+}
+
+async function readFirings(store: FiringStore) {
+  const firings = await store.getAll()
+  for (const firing of firings) {
+    firing.entries.sort((a, b) => a.at - b.at)
+    // Assign stable IDs once, even for identical events recorded in the same millisecond.
+    if (!firing.entries.some(entry => !entry.id)) continue
+    for (const entry of firing.entries) entry.id ||= newId()
+    await store.put(firing)
+  }
+  return firings
 }
 
 export async function createFiring(name: string, date: string) {
@@ -84,10 +98,11 @@ export function append(id: string, entry: Entry) {
   return writeEntries(id, entries => entries.push(entry))
 }
 
-export function reviseEntry(id: string, entryId: string, replacement: Entry | null) {
+export function reviseEntry(id: string, original: Entry, replacement: Entry | null) {
   return writeEntries(id, entries => {
-    const index = entries.findIndex(entry => entry.id === entryId)
+    const index = entries.findIndex(entry => entry.id === original.id)
     if (index < 0) throw new Error('这条记录已删除，请刷新页面。')
+    if (!sameEntry(entries[index], original)) throw new Error('这条记录已被修改，请刷新页面后再编辑。')
     if (replacement) entries[index] = replacement
     else entries.splice(index, 1)
   })

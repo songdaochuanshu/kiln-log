@@ -1,8 +1,8 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { describe, lastUpdate, type Action, type Entry, type Firing } from './lib/firing'
-import { append, createFiring, loadFirings, newId, removeFiring, reviseEntry } from './lib/storage'
+import { append, createFiring, loadFirings, newId, removeFiring, restoreFirings, reviseEntry } from './lib/storage'
 
-type NoticeArea = 'home' | 'recorder' | 'fan' | 'timeline'
+type NoticeArea = 'backup' | 'home' | 'recorder' | 'fan' | 'timeline'
 
 export function useLog() {
   const firings = shallowRef<Firing[]>([])
@@ -27,13 +27,8 @@ export function useLog() {
     if (location.hash !== '#history') window.scrollTo(0, 0)
   }
 
-  function noCache() {
-    error.value = '离线缓存不可用，请保持网络连接。'
-  }
-
   onMounted(async () => {
     window.addEventListener('hashchange', navigate)
-    window.addEventListener('offline-unavailable', noCache)
     try {
       firings.value = (await loadFirings()).sort((a, b) => lastUpdate(b) - lastUpdate(a))
       status.value = 'ready'
@@ -44,7 +39,6 @@ export function useLog() {
 
   onUnmounted(() => {
     window.removeEventListener('hashchange', navigate)
-    window.removeEventListener('offline-unavailable', noCache)
     window.clearTimeout(timer)
   })
 
@@ -56,7 +50,7 @@ export function useLog() {
       await write()
     } catch (reason) {
       message.value = {}
-      error.value = reason instanceof Error && reason.message.includes('已删除')
+      error.value = reason instanceof Error && /已删除|已被修改/.test(reason.message)
         ? reason.message : '保存失败，请检查浏览器存储权限和剩余空间后重试。'
     } finally {
       saving.value--
@@ -79,7 +73,7 @@ export function useLog() {
 
   function record(action: Action, onSaved?: () => void) {
     const firing = active.value
-    if (!firing || !recording.value) return
+    if (!firing || !recording.value || saving.value) return
     const entry = { ...action, id: newId(), at: Date.now() }
     return save(async () => {
       replaceFiring(await append(firing.id, entry))
@@ -90,13 +84,22 @@ export function useLog() {
     })
   }
 
-  function revise(entryId: string, replacement: Entry | null, onSaved: () => void) {
+  function revise(original: Entry, replacement: Entry | null, onSaved: () => void) {
     const firing = active.value
     if (!firing || saving.value) return
     return save(async () => {
-      replaceFiring(await reviseEntry(firing.id, entryId, replacement))
+      replaceFiring(await reviseEntry(firing.id, original, replacement))
       onSaved()
       if (active.value?.id === firing.id) notify('timeline', replacement ? '已保存修改' : '已删除记录')
+    })
+  }
+
+  function restore(firingsToAdd: Firing[]) {
+    if (saving.value) return
+    return save(async () => {
+      const { added, all } = await restoreFirings(firingsToAdd)
+      firings.value = all.sort((a, b) => lastUpdate(b) - lastUpdate(a))
+      notify('backup', '已恢复 ' + added + ' 次烧制，跳过 ' + (firingsToAdd.length - added) + ' 次。')
     })
   }
 
@@ -109,5 +112,5 @@ export function useLog() {
     })
   }
 
-  return { active, recording, status, saving, firings, message, error, start, record, revise, discard }
+  return { active, recording, status, saving, firings, message, error, start, record, revise, restore, discard }
 }

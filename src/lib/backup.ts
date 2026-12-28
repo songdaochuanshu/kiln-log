@@ -1,0 +1,50 @@
+import type { Entry, Firing } from './firing'
+
+export function backupFile(firings: Firing[]) {
+  const json = JSON.stringify({ format: 'kiln-log', version: 1, exportedAt: new Date(), firings })
+  return new Blob([json], { type: 'application/json' })
+}
+
+function validId(id: string) {
+  return typeof id === 'string' && /^\d+(-\d+){3}$/.test(id)
+}
+
+function validTime(at: number) {
+  if (!Number.isSafeInteger(at)) return false
+  const year = new Date(at).getFullYear()
+  return year >= 1 && year <= 9999
+}
+
+function validEntry(entry: Entry) {
+  if (!entry || !validId(entry.id) || !validTime(entry.at)) return false
+  switch (entry.kind) {
+    case 'temperature':
+      return Number.isInteger(entry.value) && entry.value >= 0 && entry.value <= 2000
+    case 'fan':
+      if (entry.mode !== undefined && entry.mode !== 'voltage') return false
+      return Number.isInteger(entry.value) && entry.value >= 0 && entry.value <= (entry.mode ? 220 : 5)
+    case 'damper': return entry.value === '开' || entry.value === '关'
+    case 'wood': return true
+    default: return false
+  }
+}
+
+function uniqueIds(items: { id: string }[]) {
+  return new Set(items.map(item => item.id)).size === items.length
+}
+
+function validFiring(firing: Firing) {
+  if (!firing || !validId(firing.id) || !validTime(firing.started)) return false
+  if (typeof firing.name !== 'string' || !firing.name.trim() || firing.name.length > 40) return false
+  if (typeof firing.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(firing.date)) return false
+  const date = new Date(firing.date)
+  return date.getUTCFullYear() > 0 && date.toISOString().slice(0, 10) === firing.date &&
+    Array.isArray(firing.entries) && firing.entries.every(validEntry) && uniqueIds(firing.entries)
+}
+
+export function readBackup(text: string): Firing[] {
+  const data = JSON.parse(text)
+  if (data?.format !== 'kiln-log' || data.version !== 1 || !Array.isArray(data.firings) ||
+    !data.firings.every(validFiring) || !uniqueIds(data.firings)) throw new Error('Invalid kiln-log backup')
+  return data.firings
+}

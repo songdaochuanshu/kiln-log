@@ -92,11 +92,16 @@ small { color: var(--muted); font-size: 13px; }
   border-block: 1px dashed var(--line);
 }
 .session-heading {
-  display: grid; grid-template-columns: auto 1fr auto;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 10px; align-items: center; padding: 18px 0; margin: 0 0 24px;
   border-bottom: 1px solid var(--line);
 }
 .session-heading h1 { font-size: clamp(19px, 4.4vw, 28px); overflow-wrap: anywhere; margin-bottom: 4px; }
+@media (max-width: 400px) {
+  .session-heading { gap: 6px; margin-bottom: 12px; }
+  .session-heading small { display: block; line-height: 1.6; }
+  .session-heading a.primary svg { display: none; }
+}
 .session-heading .icon-button { margin-left: -10px; }
 .session-heading a:last-child { font-size: 14px; padding: 10px; }
 .review { min-width: 0; }
@@ -108,6 +113,14 @@ small { color: var(--muted); font-size: 13px; }
 }
 .failure { pointer-events: auto; display: flex; align-items: center; padding: 6px 6px 6px 18px; background: #ffc59d; }
 .failure button { background: transparent; }
+@media (prefers-reduced-motion: no-preference) {
+  button, .primary, .quiet { transition: transform .12s ease-out, background-color .16s, box-shadow .16s; }
+  dialog[open] { animation: open-dialog .16s ease-out; }
+  @keyframes open-dialog { from { opacity: 0; transform: translateY(8px); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  button:active:not(:disabled), .primary:active, .quiet:active { transform: none; }
+}
 @media (hover: hover) {
   button:hover:not(:disabled), .primary:hover, .quiet:hover { filter: brightness(1.18); }
   .history-link:hover, .summary:hover, .icon-button:hover { color: var(--ember); }

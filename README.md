@@ -14,7 +14,7 @@ Live: https://kiln-log.pages.dev
 - **Fan voltage**: recorded as the speed controller's output voltage (0–220V), with a simple preset panel and a simulated mode that recreates the physical thyristor controller — LED display, rotary knob with 0–220 scale, power switch; drag the knob, release to record
 - **Editable timeline**: tap any entry to change its value, type, date and time, or delete it
 - **Firing curves**: automatic temperature curve per firing, overlay another firing for comparison
-- **Export**: long-image and CSV export of a firing
+- **Export**: long-image and CSV export of a firing, plus JSON backup of all firings. Restore adds missing firings and skips existing IDs
 
 ## Tech
 

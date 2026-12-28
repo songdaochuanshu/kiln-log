@@ -9,8 +9,8 @@
 ## 窑边怎么用
 
 1. 填入烧制名称和日期，点「开始记录」。首页按最近记录时间排列历次烧制，可查看、继续记录或确认删除。
-2. 点窑温读数打开大数字键盘，或选常用温度。±10、±50 从输入值开始调整，输入为空时沿用上次温度，首次从 0 开始。点「记录温度」保存 0–2000 °C 的整数读数。
-3. 添柴、闸板开关均可单击记录。风机按调速器输出电压记录，范围为 0–220V。精简版可点预设或输入整数。模拟版先开电源，再拖动旋钮或点刻度，松手记录一笔。拨到关记 0V，单独开机不记。看到「已保存」或「已记录」后再离开页面。
+2. 点窑温读数打开大数字键盘，也可以选常用温度或点「沿用上次」填入读数。±10、±50 从输入值开始调整，输入为空时沿用上次温度，首次从 0 开始。点「记录温度」保存 0–2000 °C 的整数读数。
+3. 添柴、闸板开关均可单击记录。风机按调速器输出电压记录，范围为 0–220V。精简版可点预设或输入整数。模拟版先开电源。点数字选 20V 整刻度，点小刻度选 5V 整刻度。有读数时抓住旋钮可从当前值按 1V 微调，松手记录一笔。拨到关记 0V，单独开机不记。看到「已保存」或「已记录」后再离开页面。
 4. 点时间线中的记录可改温度、电压、本地日期和时分秒，也可在添柴、闸板开、闸板关之间切换。删除单条需确认。跨日修改仍归入原烧制。
 5. 温度曲线从新建时或更早的首笔记录起计时，可选另一窑叠加对比。两次测温之间的动作标在连线上，区间外标在时间轴上。动作标记不代表测温值。
 6. CSV 包含本次所有事件、当地日期时间和毫秒时间戳。PNG 长图包含完整曲线、所选对比曲线及最近 18 笔记录。支持文件分享的设备可直接分享，否则可保存图片。
@@ -31,14 +31,15 @@ npm run build
 npm run preview
 ```
 
-构建输出位于 `dist/`。使用 localhost 或 HTTPS，在有网络时首次打开，等 Service Worker 完成缓存后再断网。仅有安装图标并不保证缓存已完成。
+构建输出位于 `dist/`。使用 localhost 或 HTTPS，在有网络时首次打开，等页眉显示「离线可用」后再断网。仅有安装图标并不保证缓存已完成。
 
 ## 数据与隐私
 
 - 记录写入当前浏览器、当前站点来源下的 IndexedDB 数据库 `kiln-log`，对象仓库为 `firings`。事件时间默认取设备时钟。面板选择存入 localStorage。
 - 旧风机记录显示为「风机旧档位 0（关）」或「风机旧档位 1」至「风机旧档位 5」。CSV 在事件栏保留旧档位，电压栏留空。有实际读数时，可在编辑中点「改为电压」。
 - 同一设备上的不同浏览器、域名或端口不共享数据。没有云端同步，也不上传烧制记录。离线缓存仅保存应用文件。
-- 清除站点数据、结束隐私浏览或浏览器回收存储空间可能导致记录丢失。请定期导出 CSV 留存。当前版本没有导入功能。
+- 清除站点数据、结束隐私浏览或浏览器回收存储空间可能导致记录丢失。请在首页「烧制历史」中定期点「备份全部」，将 JSON 文件另存到安全位置。
+- 「恢复备份」只接受窑温录 JSON 文件。校验并确认后，按烧制 ID 补回缺少的整窑。已有相同 ID 时会跳过，即使本机少了其中几笔也不会合并。CSV 和 PNG 仅供查阅。
 
 标题使用 [Ma Shan Zheng](https://github.com/googlefonts/mashanzheng) 的本地字形子集，遵循 [SIL OFL 1.1](public/Ma-Shan-Zheng-OFL.txt)。
 
@@ -77,7 +78,7 @@ Static output goes to `dist/`. Use localhost or HTTPS. Open the app online once 
 
 The browser stores committed firings in IndexedDB, in the `firings` store of the `kiln-log` database. Events default to the device clock. The panel preference uses localStorage. Legacy fan levels 0–5 appear in the CSV event field with voltage left blank. Level 0 means off.
 
-Data stays in the current browser and origin, including the port. There is no upload or cloud sync. Clearing site data, closing a private session or browser storage eviction can erase records. Export CSV files regularly for safekeeping. This version has no import feature.
+Data stays in the current browser and origin, including the port. There is no upload or cloud sync. Clearing site data, closing a private session or browser storage eviction can erase records. Use the history section to save a JSON backup of all firings. Restoring a backup adds only missing firings. It skips matching firing IDs entirely, even when individual entries differ. CSV and PNG files are for review only.
 
 The locally bundled title font is a subset of [Ma Shan Zheng](https://github.com/googlefonts/mashanzheng), licensed under [SIL OFL 1.1](public/Ma-Shan-Zheng-OFL.txt).
 

@@ -26,6 +26,7 @@ function setPanel(enabled: boolean) {
 }
 
 function recordVoltage(value: number) {
+  if (props.busy) return
   const input = voltage.value
   emit('record', { kind: 'fan', mode: 'voltage', value }, () => {
     if (voltage.value === input) voltage.value = ''
@@ -35,16 +36,16 @@ function recordVoltage(value: number) {
 
 <template>
   <section class="recorder" aria-label="窑边记录">
-    <TemperaturePad :last="latest(firing, 'temperature')?.value"
+    <TemperaturePad :busy="busy" :last="latest(firing, 'temperature')?.value"
       @submit="(value, reset) => $emit('record', { kind: 'temperature', value }, reset)" />
     <div class="quick">
-      <button class="wood" @click="$emit('record', { kind: 'wood' })"><Logs /> 添柴</button>
-      <button v-for="value in (['开', '关'] as const)" :key="value" :aria-pressed="damper === value"
+      <button :disabled="busy" class="wood" @click="$emit('record', { kind: 'wood' })"><Logs /> 添柴</button>
+      <button v-for="value in (['开', '关'] as const)" :key="value" :disabled="busy" :aria-pressed="damper === value"
         @click="$emit('record', { kind: 'damper', value })">
         <PanelTopOpen v-if="value === '开'" /><PanelTopClose v-else />闸板{{ value }}
       </button>
     </div>
-    <small class="feedback" role="status">{{ message }}</small>
+    <small class="feedback" role="status"><span v-if="message" :key="message">{{ message }}</span></small>
     <div class="row">
       <h2><Fan /> 风机电压</h2>
       <small>{{ fan ? describe(fan) : '未设置' }}</small>
@@ -58,15 +59,15 @@ function recordVoltage(value: number) {
     <template v-else>
       <div class="fan">
         <button v-for="value in [0, 100, 120, 130, 150, 180, 200, 220]" :key="value"
-          :aria-pressed="currentVoltage === value" @click="recordVoltage(value)">{{ value || '0 关' }}</button>
+          :disabled="busy" :aria-pressed="currentVoltage === value" @click="recordVoltage(value)">{{ value || '0 关' }}</button>
       </div>
       <form class="custom" @submit.prevent="validVoltage && recordVoltage(Number(voltage))">
         <input v-model="voltage" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off"
           aria-label="自定义风机电压（V）" placeholder="自定义 0–220V" required pattern="[0-9]{1,3}">
-        <button type="submit" class="primary" :disabled="!validVoltage">记录电压</button>
+        <button type="submit" class="primary" :disabled="busy || !validVoltage">记录电压</button>
       </form>
       <p v-if="voltage && !validVoltage" role="alert">请输入 0 到 220 之间的整数。</p>
-      <small class="feedback" role="status">{{ fanMessage }}</small>
+      <small class="feedback" role="status"><span v-if="fanMessage" :key="fanMessage">{{ fanMessage }}</span></small>
     </template>
   </section>
 </template>
@@ -75,6 +76,10 @@ function recordVoltage(value: number) {
 .quick, .fan { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .quick { padding-top: 18px; }
 .feedback { display: block; min-height: 30px; line-height: 30px; text-align: center; color: var(--ember); }
+@media (prefers-reduced-motion: no-preference) {
+  .feedback span { display: inline-block; animation: saved .18s ease-out; }
+  @keyframes saved { from { opacity: 0; transform: translateY(4px); } }
+}
 .quick button { min-height: 84px; flex-direction: column; padding-inline: 0; font-size: 18px; }
 .wood { background: #4a2817; color: #ffb474; border: 1px solid #965024; }
 .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
@@ -85,5 +90,9 @@ button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ember); color: var
 .custom { display: flex; gap: 8px; margin-top: 10px; }
 .custom input, .custom button { min-height: 58px; font-size: 18px; }
 .custom input { flex: 1; padding-inline: 10px; }
+@media (max-width: 380px) {
+  .custom input, .custom button { font-size: 16px; padding-inline: 8px; }
+  .fan button { font-size: 18px; }
+}
 p { color: #ff9c80; }
 </style>

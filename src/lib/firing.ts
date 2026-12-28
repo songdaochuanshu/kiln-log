@@ -23,6 +23,12 @@ export function legacyFan(entry: Entry) {
   return entry.kind === 'fan' && entry.mode !== 'voltage'
 }
 
+export function sameEntry(a: Entry, b: Entry) {
+  if (a.id !== b.id || a.at !== b.at || a.kind !== b.kind) return false
+  if (a.kind === 'wood' || b.kind === 'wood') return true
+  return a.value === b.value && legacyFan(a) === legacyFan(b)
+}
+
 export function describe(entry: Entry) {
   switch (entry.kind) {
     case 'temperature': return entry.value + ' °C'
