@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Fan, Logs, PanelTopClose, PanelTopOpen } from 'lucide-vue-next'
+import FiringGlyph from './FiringGlyph.vue'
 import TemperaturePad from './TemperaturePad.vue'
 import FanPanel from './FanPanel.vue'
 import { describe, latest, legacyFan, type Action, type Firing } from '../lib/firing'
@@ -39,15 +39,15 @@ function recordVoltage(value: number) {
     <TemperaturePad :busy="busy" :last="latest(firing, 'temperature')?.value"
       @submit="(value, reset) => $emit('record', { kind: 'temperature', value }, reset)" />
     <div class="quick">
-      <button :disabled="busy" class="wood" @click="$emit('record', { kind: 'wood' })"><Logs /> 添柴</button>
+      <button :disabled="busy" class="wood" @click="$emit('record', { kind: 'wood' })"><FiringGlyph kind="wood" /> 添柴</button>
       <button v-for="value in (['开', '关'] as const)" :key="value" :disabled="busy" :aria-pressed="damper === value"
         @click="$emit('record', { kind: 'damper', value })">
-        <PanelTopOpen v-if="value === '开'" /><PanelTopClose v-else />闸板{{ value }}
+        <FiringGlyph kind="damper" :open="value === '开'" />闸板{{ value }}
       </button>
     </div>
     <small class="feedback" role="status"><span v-if="message" :key="message">{{ message }}</span></small>
     <div class="row">
-      <h2><Fan /> 风机电压</h2>
+      <h2><FiringGlyph kind="fan" /> 风机电压</h2>
       <small>{{ fan ? describe(fan) : '未设置' }}</small>
     </div>
     <div class="modes" role="group" aria-label="风机面板">
@@ -81,12 +81,16 @@ function recordVoltage(value: number) {
   @keyframes saved { from { opacity: 0; transform: translateY(4px); } }
 }
 .quick button { min-height: 84px; flex-direction: column; padding-inline: 0; font-size: 18px; }
-.wood { background: #4a2817; color: #ffb474; border: 1px solid #965024; }
-.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+.wood { background: var(--clay) var(--grain); color: #823910; border-color: #bb8866; }
+.row { padding-top: 20px; border-top: 3px double var(--ink); }
+.row svg { color: var(--glaze); }
+.modes { display: grid; grid-template-columns: 1fr 1fr; margin: 12px 0; border-bottom: 1px solid var(--glaze); }
+.modes button { border: none; border-radius: 0; background: transparent; color: var(--muted); }
 .fan { grid-template-columns: repeat(4, 1fr); }
 .fan button { font-size: 21px; padding-inline: 0; min-height: 56px; }
-button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ember); color: var(--ember); background: #372219; }
-.fan button[aria-pressed=true] { background: var(--ember); color: #24160e; font-weight: 800; }
+button[aria-pressed=true] { color: #fffaf0; border-color: var(--glaze); background: var(--glaze) var(--grain); }
+.modes button[aria-pressed=true] { background: var(--celadon); color: var(--glaze); box-shadow: inset 0 -3px var(--glaze); }
+.custom button { background-color: var(--glaze); border-color: #1c4944; box-shadow: inset 0 -2px #18352c57; }
 .custom { display: flex; gap: 8px; margin-top: 10px; }
 .custom input, .custom button { min-height: 58px; font-size: 18px; }
 .custom input { flex: 1; padding-inline: 10px; }
@@ -94,5 +98,5 @@ button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ember); color: var
   .custom input, .custom button { font-size: 16px; padding-inline: 8px; }
   .fan button { font-size: 18px; }
 }
-p { color: #ff9c80; }
+p { color: var(--ember); }
 </style>

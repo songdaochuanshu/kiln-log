@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import DialFire from './DialFire.vue'
 import { angle, useVoltageDial } from '../useVoltageDial'
 import { legacyFan, type Entry } from '../lib/firing'
 
@@ -78,11 +79,11 @@ function power() {
       @pointerdown="begin" @pointermove="adjust" @pointerup="finish" @pointercancel="finish"
       @lostpointercapture="finish" @keydown="key" @keyup="commit()" @blur="commit()">
       <svg viewBox="-150 -150 300 300" aria-hidden="true">
-        <path v-if="reading" d="M-60.1 60.1 A85 85 0 1 1 60.1 60.1" pathLength="220"
-          :stroke-dasharray="reading + ' 220'" fill="none" stroke="var(--ember)" stroke-width="3" />
-        <g v-for="value in scale" :key="value" :transform="'rotate(' + angle(value) + ')'">
+        <DialFire v-if="reading" :volts="reading" :adjusting="preview !== undefined" />
+        <g v-for="value in scale" :key="value" v-memo="[!!reading && value <= reading]"
+          :transform="'rotate(' + angle(value) + ')'">
           <path :d="value % 20 ? 'M0 -92 V-100' : 'M0 -92 V-109'"
-            stroke="currentColor" :stroke-width="value % 20 ? 1.5 : 3" />
+            :stroke="reading && value <= reading ? '#ffba77' : 'currentColor'" :stroke-width="value % 20 ? 1.5 : 3" />
           <text v-if="value % 20 === 0" :transform="'translate(0 -126) rotate(' + -angle(value) + ')'"
             y="5" text-anchor="middle" fill="currentColor">{{ value }}</text>
         </g>
@@ -101,10 +102,12 @@ function power() {
 
 <style scoped>
 .panel {
+  --ember: #ffae68;
+  --muted: #cec6b8;
   position: relative; padding: 16px 12px 0; color: #e4e2d7; user-select: none;
-  border: 2px solid #080909; border-radius: 12px; text-align: center;
+  border: 2px solid #080909; border-radius: 6px; text-align: center;
   background: repeating-linear-gradient(0deg, #ffffff04 0 1px, transparent 1px 3px),
-    linear-gradient(125deg, #313435, #111314 57%, #1c1f20);
+    var(--coal) var(--grain);
   box-shadow: inset 0 2px 2px #fff3, inset 0 -4px 6px #000a, 0 4px 8px #0005;
 }
 .panel::before, .panel::after {
@@ -124,7 +127,8 @@ function power() {
   background: radial-gradient(#350505, #170404); box-shadow: inset 0 3px 6px #000, 0 2px 2px #ffffff38;
   fill: #461012; font: bold 22px monospace;
 }
-.lit { fill: #ff4737; filter: drop-shadow(0 0 3px #ff0000); }
+.lit { fill: #ff6041; }
+.panel :focus-visible { outline-color: #ffcf97; }
 .power { font-size: 14px; color: var(--muted); }
 .active { color: var(--ember); font-weight: 750; }
 .power button {

@@ -67,5 +67,5 @@ async function restore(event: Event) {
 section { margin-top: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 div { display: flex; gap: 10px; margin-bottom: 8px; }
 button { flex: 1; max-width: 180px; padding-inline: 4px; }
-button:first-child { color: #8accc6; border: 1px solid #416360; background: #20302d; }
+button:first-child { color: var(--glaze); border: 1px solid #73998d; background: var(--celadon); }
 </style>

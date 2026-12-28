@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
-import { Fan, ListOrdered, Logs, PanelTop, PencilLine, Thermometer } from 'lucide-vue-next'
+import { PencilLine } from 'lucide-vue-next'
 import { clock, describe, localDate, type Entry, type Firing } from '../lib/firing'
+import FiringGlyph from './FiringGlyph.vue'
 import EntryEditor from './EntryEditor.vue'
 
-const props = defineProps<{ firing: Firing; recording: boolean; busy: boolean; error: string; message?: string }>()
+const props = defineProps<{ firing: Firing; recordedId?: string; recording: boolean; busy: boolean; error: string; message?: string }>()
 const emit = defineEmits<{ revise: [original: Entry, replacement: Entry | null, onSaved: () => void] }>()
 const editing = shallowRef<Entry>()
-const icons = { fan: Fan, wood: Logs, damper: PanelTop, temperature: Thermometer }
 const count = ref(30)
 const recent = computed(() => props.firing.entries.slice(-count.value).reverse())
 
@@ -19,7 +19,7 @@ function save(replacement: Entry | null) {
 <template>
   <section class="timeline">
     <div class="row">
-      <h2><ListOrdered /> 事件时间线</h2>
+      <h2>烧制记录</h2>
       <small role="status">{{ message }}</small>
     </div>
     <div v-if="!recent.length" class="empty">
@@ -27,13 +27,15 @@ function save(replacement: Entry | null) {
       <template v-else>这窑还没有记录。<a class="quiet" :href="'#record/' + firing.id">去记第一笔</a></template>
     </div>
     <ol v-else>
-      <li v-for="entry in recent" :key="entry.id">
+      <li v-for="entry in recent" :key="entry.id" :class="{ fresh: entry.id === recordedId }">
         <button class="event" aria-haspopup="dialog" @click="editing = entry">
           <time :datetime="new Date(entry.at).toISOString()">
             <small v-if="localDate(entry.at) !== firing.date">{{ localDate(entry.at) }}</small>
             {{ clock(entry.at) }}
           </time>
-          <span class="marker" :class="entry.kind"><component :is="icons[entry.kind]" :size="19" /></span>
+          <span class="marker" :class="entry.kind">
+            <FiringGlyph :kind="entry.kind" :open="entry.kind === 'damper' && entry.value === '开'" />
+          </span>
           <strong>{{ describe(entry) }}</strong>
           <PencilLine class="edit" :size="17" />
         </button>
@@ -46,14 +48,34 @@ function save(replacement: Entry | null) {
 </template>
 
 <style scoped>
-.timeline { border-top: 1px solid var(--line); padding-top: 24px; margin-top: 24px; }
+.timeline { border-top: 3px double var(--ink); padding-top: 24px; margin-top: 24px; }
 .row { margin-bottom: 20px; }
 [role=status] { color: var(--ember); }
 ol { list-style: none; padding: 0; }
 .empty a { margin: 4px; color: var(--ember); }
-li { border-bottom: 1px solid #302c28; }
+li { position: relative; border-bottom: 1px solid var(--line); }
+.fresh::before {
+  content: ''; position: absolute; inset: 1px 0; background: var(--clay) var(--grain);
+  clip-path: polygon(0 7%, 87% 0, 97% 8%, 94% 16%, 100% 24%, 96% 82%, 98% 90%, 0 99%);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fresh::before { transform-origin: left; animation: brush .58s ease-out both; }
+  .fresh .event { animation: enter .22s ease-out; }
+  .fresh .marker svg { animation: stamp .32s ease-out; }
+  @keyframes brush {
+    from { transform: scaleX(.04); }
+    50% { transform: scaleX(1); }
+    to { opacity: .45; }
+  }
+  @keyframes enter { from { opacity: .35; transform: translateY(-6px); } }
+  @keyframes stamp {
+    from { opacity: .2; transform: rotate(-12deg) scale(1.22); }
+    60% { transform: rotate(-5deg) scale(.94); }
+  }
+}
 .marker { flex: none; display: grid; place-items: center; position: relative; align-self: stretch; }
-.marker svg { background: #292621; border-radius: 50%; box-sizing: content-box; padding: 6px; }
+.marker svg { width: 21px; height: 21px; background: var(--bg); border: 1px solid currentColor; border-radius: 4px 2px 5px 2px; box-sizing: content-box; padding: 6px; }
 .marker::before, .marker::after {
   content: ''; position: absolute; width: 1px; height: calc(50% - 15px); background: var(--line);
 }
@@ -61,11 +83,11 @@ li { border-bottom: 1px solid #302c28; }
 .marker::after { bottom: 0; }
 li:first-child .marker::before, li:last-child .marker::after { display: none; }
 .event {
-  justify-content: start; min-height: 58px; padding: 0; background: transparent;
+  position: relative; border: none; justify-content: start; min-height: 62px; padding: 0; background: transparent;
   text-align: left; white-space: normal; gap: 12px;
 }
 .edit { flex: none; margin-left: auto; color: var(--muted); }
-time { font: 15px ui-monospace, monospace; color: var(--muted); flex: 0 0 88px; }
+time { font: 15px var(--meter); color: var(--muted); flex: 0 0 88px; }
 time small { display: block; font-size: 12px; }
 button { width: 100%; }
 @media (max-width: 380px) {

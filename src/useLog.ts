@@ -8,16 +8,16 @@ export function useLog() {
   const firings = shallowRef<Firing[]>([])
   const status = ref<'loading' | 'ready' | 'unavailable'>('loading')
   const route = ref(location.hash)
-  const message = ref<Partial<Record<NoticeArea, string>>>({})
+  const message = ref<Partial<Record<NoticeArea, string>> & { entryId?: string }>({})
   const error = ref('')
   const saving = ref(0)
   const active = computed(() => firings.value.find(f => f.id === route.value.split('/')[1]))
   const recording = computed(() => route.value.startsWith('#record/'))
   let timer: number
 
-  function notify(area: NoticeArea, text: string) {
+  function notify(area: NoticeArea, text: string, entryId?: string) {
     window.clearTimeout(timer)
-    message.value = { [area]: text }
+    message.value = { [area]: text, entryId }
     timer = window.setTimeout(() => { message.value = {} }, 1800)
   }
 
@@ -79,8 +79,8 @@ export function useLog() {
       replaceFiring(await append(firing.id, entry))
       onSaved?.()
       if (active.value?.id !== firing.id) return
-      if (entry.kind === 'fan') notify('fan', '已记录 · ' + describe(entry))
-      else notify('recorder', describe(entry) + ' · 已保存')
+      if (entry.kind === 'fan') notify('fan', '已记录 · ' + describe(entry), entry.id)
+      else notify('recorder', describe(entry) + ' · 已保存', entry.id)
     })
   }
 
