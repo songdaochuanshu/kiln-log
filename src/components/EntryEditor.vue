@@ -102,10 +102,8 @@ function remove() {
 
 <style scoped>
 dialog {
-  width: min(94%, 420px); max-height: 90dvh; overflow: auto; overscroll-behavior: contain; border-radius: 12px;
-  background: #28241f; border: 1px solid var(--line); color: inherit;
+  width: min(94%, 420px); max-height: 90dvh; overflow: auto; overscroll-behavior: contain;
 }
-dialog::backdrop { background: #000b; }
 form, label, .choices, .actions { display: grid; gap: 10px; min-width: 0; }
 form { gap: 16px; }
 label { font-size: 15px; color: var(--muted); }
@@ -116,6 +114,6 @@ input, button { font-size: 18px; min-height: 54px; padding-inline: 8px; }
 .choices input { text-align: center; }
 button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ember); color: var(--ember); }
 .delete { background: transparent; font-size: 16px; }
-.warning { color: #ffd27f; }
-.delete, [role=alert] { color: #ff9c80; }
+.warning { color: var(--ember); }
+.delete, [role=alert] { color: var(--ember); }
 </style>

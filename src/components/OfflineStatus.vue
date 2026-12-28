@@ -59,6 +59,6 @@ onUnmounted(() => {
 <style scoped>
 small { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 small::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.ready { color: #8accc6; }
-.unknown { color: #ffd27f; }
+.ready { color: var(--glaze); }
+.unknown { color: var(--ember); }
 </style>

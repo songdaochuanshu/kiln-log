@@ -1,8 +1,8 @@
 import { elapsed, lastUpdate, peak, type Entry, type Firing } from './firing'
 
 export const colors = {
-  temperature: '#ff8144', fan: '#8accc6', wood: '#ffd27f', damper: '#ece1ce',
-  compare: '#aaa39a', muted: '#b7ad9f', background: '#171614',
+  temperature: '#ff9757', fan: '#94d9c7', wood: '#ffd27f', damper: '#f7f1e5',
+  compare: '#a3beb8', muted: '#ccc3b2', background: '#242421',
 }
 
 type Context = CanvasRenderingContext2D
@@ -60,7 +60,7 @@ export function drawCurve(ctx: Context, width: number, height: number, firing: F
   ctx.font = '12px monospace'
   ctx.fillText('°C', 13, 12)
   ctx.textAlign = 'right'
-  ctx.strokeStyle = '#3d3933'
+  ctx.strokeStyle = '#494840'
   ctx.lineWidth = 1
   ctx.beginPath()
   for (let i = 0; i <= 4; i++) {
@@ -84,9 +84,22 @@ export function drawCurve(ctx: Context, width: number, height: number, firing: F
     ctx.strokeStyle = ctx.fillStyle = comparison ? colors.compare : colors.temperature
     ctx.lineWidth = comparison ? 2 : 3
     ctx.lineJoin = 'round'
+    ctx.lineCap = 'round'
     if (comparison) ctx.setLineDash([6, 5])
     ctx.beginPath()
     for (const p of series) ctx.lineTo(x(p.at - start), y(p.value))
+    // Reuse the measured path for the halo. No blur passes or frame loop on the canvas.
+    if (!comparison) {
+      ctx.save()
+      ctx.strokeStyle = '#ff5316'
+      ctx.lineWidth = 15
+      ctx.globalAlpha = .09
+      ctx.stroke()
+      ctx.lineWidth = 8
+      ctx.globalAlpha = .23
+      ctx.stroke()
+      ctx.restore()
+    }
     ctx.stroke()
     for (const p of series) {
       ctx.beginPath()
@@ -98,6 +111,17 @@ export function drawCurve(ctx: Context, width: number, height: number, firing: F
 
   if (other) trace(reference, otherStart, true)
   trace(points, start, false)
+
+  const last = points.at(-1)
+  const tip = last && { id: last.id, x: x(last.at - start), y: y(last.value) }
+  if (tip) {
+    const light = ctx.createRadialGradient(tip.x, tip.y, 2, tip.x, tip.y, 20)
+    light.addColorStop(0, '#fff3b3')
+    light.addColorStop(.25, '#ff813caa')
+    light.addColorStop(1, '#ff561000')
+    ctx.fillStyle = light
+    ctx.fillRect(tip.x - 20, tip.y - 20, 40, 40)
+  }
 
   // Actions share the trace's interpolated position, never a stored temperature.
   // Outside the measured interval, place them in the strip below the baseline.
@@ -115,4 +139,5 @@ export function drawCurve(ctx: Context, width: number, height: number, firing: F
     marker(ctx, event.kind, x(event.at - start), vertical)
   }
   ctx.restore()
+  return tip
 }

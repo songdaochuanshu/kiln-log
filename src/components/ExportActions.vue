@@ -102,8 +102,7 @@ async function share() {
 .actions { margin-top: 18px; display: flex; gap: 10px; }
 .actions button { flex: 1; font-size: 15px; padding-inline: 4px; }
 small { display: block; margin-top: 8px; }
-dialog { max-height: 90dvh; overflow: auto; overscroll-behavior: contain; width: min(95%, 460px); border-radius: 12px; color: inherit; background: #28241f; border: 1px solid var(--line); }
-dialog::backdrop { background: #000b; }
+dialog { max-height: 90dvh; overflow: auto; overscroll-behavior: contain; width: min(95%, 460px); }
 .preview { overflow: auto; max-height: 58vh; }
 img { width: 100%; display: block; }
 </style>

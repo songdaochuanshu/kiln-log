@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Check, Delete, Keyboard, Thermometer } from 'lucide-vue-next'
+import { Check, Delete, Keyboard } from 'lucide-vue-next'
+import RollingDigits from './RollingDigits.vue'
+import FiringGlyph from './FiringGlyph.vue'
 
 const props = defineProps<{ last?: number; busy: boolean }>()
 const emit = defineEmits<{ submit: [value: number, reset: () => void] }>()
@@ -35,14 +37,19 @@ function submit() {
 <template>
   <form @submit.prevent="submit">
     <div class="row">
-      <h2><Thermometer /> 窑温</h2>
+      <h2><FiringGlyph kind="temperature" /> 窑温</h2>
       <small v-if="last === undefined">点读数输入，或选常用温度</small>
-      <button v-else type="button" class="reuse" @click="digits = String(last)">沿用上次 {{ last }} °C</button>
+      <button v-else type="button" class="reuse" :aria-label="'沿用上次 ' + last + ' 摄氏度'" @click="digits = String(last)">
+        沿用上次 <RollingDigits :digits="String(last)" /> °C
+      </button>
     </div>
     <div class="display">
-      <input aria-label="当前窑温（摄氏度）" type="text" inputmode="none" v-model="digits"
-        placeholder="—" :aria-invalid="invalid" autocomplete="off" @focus="expanded = true" @click="expanded = true">
-      <span>°C</span>
+      <div class="reading" :class="{ rolling: digits && !invalid }">
+        <input aria-label="当前窑温（摄氏度）" type="text" inputmode="none" v-model="digits"
+          placeholder="—" :aria-invalid="invalid" autocomplete="off" @focus="expanded = true" @click="expanded = true">
+        <RollingDigits v-if="!invalid" :digits="digits" />
+      </div>
+      <span class="unit">°C</span>
       <button type="button" class="icon-button" aria-label="切换数字键盘"
         :aria-expanded="expanded" @click="expanded = !expanded"><Keyboard :size="28" /></button>
     </div>
@@ -69,21 +76,38 @@ function submit() {
 <style scoped>
 form { display: grid; gap: 10px; }
 .row { min-height: 44px; gap: 6px; }
-.reuse { font-size: 14px; min-height: 44px; padding: 6px 10px; background: #32251d; color: #ffb485; }
-.display { display: flex; align-items: center; gap: 8px; background: #0e0e0c; padding: 0 8px; border-radius: 9px; }
-.display:focus-within { outline: 2px solid var(--ember); }
-.display input {
-  font: bold clamp(42px, 13vw, 54px)/1 ui-monospace, monospace; color: var(--ember); text-align: right;
-  background: none; border: none; padding: 6px 0; outline: none; height: 80px;
+.reuse .wheels { font: bold 16px/1.1 var(--meter); }
+.reuse { gap: 4px; font-size: 14px; min-height: 44px; padding: 6px 10px; background: var(--clay); color: #793018; border: none; }
+.display {
+  display: flex; align-items: center; gap: 6px; background: var(--coal) var(--grain);
+  color: #ffac69; padding: 0 8px; border-radius: 3px; border-bottom: 3px solid var(--ember);
 }
-.display span { font-size: 24px; color: var(--ember); margin-right: 8px; }
-.display button { color: var(--muted); }
+.display:focus-within { outline: 2px solid var(--ember); outline-offset: 2px; }
+.reading { position: relative; min-width: 0; flex: 1; font: bold clamp(42px, 13vw, 58px)/1 var(--meter); }
+.reading input {
+  color: inherit; text-align: right; background: none; border: none; padding: 0; outline: none; height: 80px;
+}
+.reading input::placeholder { color: #c4b49b; }
+/* Leave the native reading visible while editing, including selection and IME input. */
+.reading .wheels {
+  visibility: hidden; position: absolute; inset: 0; align-items: center; justify-content: flex-end;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rolling input:not(:focus) { color: transparent; }
+  .rolling input:not(:focus) + .wheels { visibility: visible; }
+}
+@media (forced-colors: active) {
+  .rolling input:not(:focus) { color: CanvasText; }
+  .rolling input:not(:focus) + .wheels { display: none; }
+}
+.unit { font-size: 22px; }
+.display button { color: #e3ddcd; }
 .keypad, .four { display: grid; gap: 8px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .keypad { grid-template-columns: repeat(3, 1fr); }
 .keypad button { font-size: 25px; min-height: 56px; }
-.steps button { font: 600 21px ui-monospace, monospace; }
+.steps button { font: 600 21px var(--meter); }
 .four button { padding-inline: 0; }
-.presets button { color: #ffb485; background: #32251d; font-size: 17px; }
+.presets button { color: #77351e; background: var(--clay); border-color: #ceab8d; font-size: 17px; }
 .primary { min-height: 60px; font-size: 20px; }
-p { color: #ff9c80; margin: 0; }
+p { color: var(--ember); margin: 0; }
 </style>

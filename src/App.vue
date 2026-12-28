@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { ArrowLeft, Database, History, PencilLine, X } from 'lucide-vue-next'
 import { useLog } from './useLog'
+import KilnMark from './components/KilnMark.vue'
 import OfflineStatus from './components/OfflineStatus.vue'
 import FiringHome from './components/FiringHome.vue'
 import Recorder from './components/Recorder.vue'
@@ -10,15 +11,14 @@ import Timeline from './components/Timeline.vue'
 
 const { active, recording, status, saving, firings, message, error, start, record, revise, restore, discard } = useLog()
 const others = computed(() => firings.value.filter(f => f.id !== active.value?.id))
-const icon = import.meta.env.BASE_URL + 'kiln.svg'
 </script>
 
 <template>
   <div class="shell">
     <header class="masthead">
-      <div>
+      <div class="identity">
         <a class="brand" href="#home" aria-label="窑温录首页">
-          <img :src="icon" width="34" height="34" alt=""> KILN LOG
+          <KilnMark /> KILN LOG
         </a>
         <OfflineStatus />
       </div>
@@ -49,8 +49,10 @@ const icon = import.meta.env.BASE_URL + 'kiln.svg'
         <Recorder v-if="recording" :firing="active" :busy="saving > 0" :message="message.recorder"
           :fan-message="message.fan" @record="record" />
         <div class="review">
-          <CurvePanel :firing="active" :others="others" :busy="saving > 0" @error="error = $event" />
-          <Timeline :firing="active" :recording="recording" :busy="saving > 0" :error="error" :message="message.timeline" @revise="revise" />
+          <CurvePanel :recorded-id="message.entryId" :firing="active" :others="others"
+            :busy="saving > 0" @error="error = $event" />
+          <Timeline :recorded-id="message.entryId" :firing="active" :recording="recording"
+            :busy="saving > 0" :error="error" :message="message.timeline" @revise="revise" />
         </div>
       </div>
     </main>
