@@ -139,5 +139,6 @@ export function drawCurve(ctx: Context, width: number, height: number, firing: F
     marker(ctx, event.kind, x(event.at - start), vertical)
   }
   ctx.restore()
-  return tip
+  // Let the interactive overlay use the same scale without redrawing the canvas.
+  return { points, tip, top, left, right, bottom, y, timeX: (at: number) => x(at - start) }
 }
