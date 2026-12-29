@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { PencilLine } from 'lucide-vue-next'
 import { clock, describe, localDate, type Entry, type Firing } from '../lib/firing'
 import FiringGlyph from './FiringGlyph.vue'
+import EventTrace from './EventTrace.vue'
 import EntryEditor from './EntryEditor.vue'
 
 const props = defineProps<{ firing: Firing; recordedId?: string; recording: boolean; busy: boolean; error: string; message?: string }>()
@@ -10,6 +11,10 @@ const emit = defineEmits<{ revise: [original: Entry, replacement: Entry | null, 
 const editing = shallowRef<Entry>()
 const count = ref(30)
 const recent = computed(() => props.firing.entries.slice(-count.value).reverse())
+// The save notice expires before a phone user can scroll down. Keep only the
+// latest successful cue until the next write, including edits and deletions.
+const cueId = ref<string>()
+watch(() => props.firing, () => { cueId.value = props.recordedId })
 
 function save(replacement: Entry | null) {
   if (editing.value) emit('revise', editing.value, replacement, () => { editing.value = undefined })
@@ -34,7 +39,9 @@ function save(replacement: Entry | null) {
             {{ clock(entry.at) }}
           </time>
           <span class="marker" :class="entry.kind">
-            <FiringGlyph :kind="entry.kind" :open="entry.kind === 'damper' && entry.value === '开'" />
+            <FiringGlyph class="glyph" :kind="entry.kind" :open="entry.kind === 'damper' && entry.value === '开'" />
+            <EventTrace v-if="entry.id === cueId && (entry.kind === 'wood' || (entry.kind === 'fan' && entry.mode === 'voltage'))"
+              :effect="entry.kind === 'wood' ? 'embers' : entry.value ? 'draft' : 'off'" />
           </span>
           <strong>{{ describe(entry) }}</strong>
           <PencilLine class="edit" :size="17" />
@@ -62,7 +69,7 @@ li { position: relative; border-bottom: 1px solid var(--line); }
 @media (prefers-reduced-motion: no-preference) {
   .fresh::before { transform-origin: left; animation: brush .58s ease-out both; }
   .fresh .event { animation: enter .22s ease-out; }
-  .fresh .marker svg { animation: stamp .32s ease-out; }
+  .fresh .glyph { animation: stamp .32s ease-out; }
   @keyframes brush {
     from { transform: scaleX(.04); }
     50% { transform: scaleX(1); }
@@ -75,7 +82,7 @@ li { position: relative; border-bottom: 1px solid var(--line); }
   }
 }
 .marker { flex: none; display: grid; place-items: center; position: relative; align-self: stretch; }
-.marker svg { width: 21px; height: 21px; background: var(--bg); border: 1px solid currentColor; border-radius: 4px 2px 5px 2px; box-sizing: content-box; padding: 6px; }
+.glyph { width: 21px; height: 21px; background: var(--bg); border: 1px solid currentColor; border-radius: 4px 2px 5px 2px; box-sizing: content-box; padding: 6px; }
 .marker::before, .marker::after {
   content: ''; position: absolute; width: 1px; height: calc(50% - 15px); background: var(--line);
 }
