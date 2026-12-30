@@ -37,7 +37,7 @@ const DEFAULT_MODEL = 'agnes-3.0-flash'
 // Fallback when Agnes rate-limits Cloudflare egress IPs. Flash-Lite's free
 // tier (~500 req/day) fits a firing; 2.5 Flash free tier is ~20/day.
 const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai'
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash-lite'
+const DEFAULT_GEMINI_MODEL = 'gemini-flash-lite-latest'
 const MAX_BODY_BYTES = 32768
 const MAX_ENTRIES = 60
 const HORIZONS = [10, 15, 30]
