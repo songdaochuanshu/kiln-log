@@ -8,6 +8,7 @@ interface AiResult {
   eta1240: number | null
   advice: string
   confidence: string
+  provider?: string
 }
 
 export interface AiForecast extends AiResult {
@@ -43,6 +44,8 @@ export function useForecast(
   const aiError = ref<string>()
   let debounce: number | undefined
   let controller: AbortController | undefined
+  let lastAiRequestAt = 0
+  let pendingAi = false
 
   function cancel() {
     window.clearTimeout(debounce)
@@ -60,6 +63,7 @@ export function useForecast(
     active.value ? forecast(active.value, others.value, now.value) : undefined)
 
   async function requestAi(firing: Firing) {
+    lastAiRequestAt = Date.now()
     now.value = Date.now()
     const base = local.value
     if (base?.current === undefined) {
@@ -116,35 +120,54 @@ export function useForecast(
     } finally {
       window.clearTimeout(timeout)
       if (controller === request) controller = undefined
+      if (pendingAi) {
+        pendingAi = false
+        const current = active.value
+        if (current && recording.value) scheduleAi(current, false)
+      }
     }
+  }
+
+  // Temperature is often logged every ~30s. Calling the AI on every entry
+  // hits provider rate limits and gives it no time to settle, so temperature
+  // entries are coalesced: at most one AI call per 90s, carrying all entries
+  // logged meanwhile. Operations (wood/fan/damper/door) still go at once.
+  function scheduleAi(firing: Firing, urgent: boolean) {
+    window.clearTimeout(debounce)
+    if (controller) { pendingAi = true; return }
+    const wait = urgent ? 500 : Math.max(500, 90000 - (Date.now() - lastAiRequestAt))
+    aiState.value = 'loading'
+    debounce = window.setTimeout(() => { void requestAi(firing) }, wait)
   }
 
   watch(
     [() => active.value?.id, () => active.value?.entries, recording],
     ([id, entries, isRecording], [previousId, previousEntries]) => {
-      const changed = id !== previousId || entries !== previousEntries
-      if (changed) {
+      const switched = id !== previousId
+      const changed = switched || entries !== previousEntries
+      if (switched) {
         cancel()
+        pendingAi = false
+        lastAiRequestAt = 0
         ai.value = undefined
         aiState.value = 'idle'
         aiUpdatedAt.value = undefined
         aiError.value = undefined
       }
-      if (aiState.value !== 'idle') return
+      if (!changed && aiState.value !== 'idle') return
 
       now.value = Date.now()
       const firing = active.value
       if (!firing || local.value?.current === undefined) return
-      // History edits still need a refresh, even when the firing is no longer live.
-      const modified = changed && id === previousId
+      const modified = changed && !switched
       if (!modified && (!isRecording || local.value.stale)) return
       if (!navigator.onLine) {
-        aiState.value = 'offline'
+        if (!ai.value) aiState.value = 'offline'
         return
       }
-
-      aiState.value = 'loading'
-      debounce = window.setTimeout(() => { void requestAi(firing) }, 500)
+      const latest = firing.entries.at(-1)
+      const urgent = !modified || latest?.kind !== 'temperature'
+      scheduleAi(firing, urgent)
     },
     { immediate: true },
   )

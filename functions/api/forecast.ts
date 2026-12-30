@@ -11,6 +11,8 @@ interface Env {
   AGNES_API_KEY?: string
   AGNES_BASE_URL?: string
   AGNES_MODEL?: string
+  GEMINI_API_KEY?: string
+  GEMINI_MODEL?: string
 }
 
 interface EntryInput {
@@ -32,6 +34,10 @@ interface ForecastInput {
 
 const DEFAULT_BASE_URL = 'https://apihub.agnes-ai.com/v1'
 const DEFAULT_MODEL = 'agnes-3.0-flash'
+// Fallback when Agnes rate-limits Cloudflare egress IPs. Flash-Lite's free
+// tier (~500 req/day) fits a firing; 2.5 Flash free tier is ~20/day.
+const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai'
+const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash-lite'
 const MAX_BODY_BYTES = 32768
 const MAX_ENTRIES = 60
 const HORIZONS = [10, 15, 30]
@@ -240,49 +246,78 @@ async function handlePost(context: { request: Request; env: Env }) {
 
   const temperatures = input.entries.filter(e => e.kind === 'temperature')
   const current = input.local?.current ?? Number(temperatures.at(-1)?.value)
-  const baseUrl = (env.AGNES_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, '')
-  const model = env.AGNES_MODEL?.trim() || DEFAULT_MODEL
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 45000)
-  try {
-    const payload = JSON.stringify({
-      model,
-      temperature: 0.2,
-      messages: [{ role: 'user', content: buildPrompt(input) }],
-    })
-    // Agnes rate-limits shared Cloudflare egress IPs (429) even at low volume;
-    // a couple of spaced retries usually get through.
-    let response: Response | undefined
-    for (let attempt = 0; attempt < 4; attempt++) {
-      if (attempt > 0) await new Promise(resolve => setTimeout(resolve, attempt * 2500))
-      response = await fetch(baseUrl + '/chat/completions', {
-        method: 'POST',
-        redirect: 'error',
-        headers: {
-          'content-type': 'application/json',
-          authorization: 'Bearer ' + key,
-          'user-agent': 'kiln-log/1.0 (+https://kiln.openserve.cloud)',
-        },
-        body: payload,
-        signal: controller.signal,
-      })
-      if (response.ok || (response.status !== 429 && response.status < 500)) break
+  const prompt = buildPrompt(input)
+  const providers = [
+    {
+      name: 'agnes',
+      baseUrl: (env.AGNES_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, ''),
+      model: env.AGNES_MODEL?.trim() || DEFAULT_MODEL,
+      key,
+      attempts: 2,
+    },
+    ...(env.GEMINI_API_KEY?.trim()
+      ? [{
+          name: 'gemini',
+          baseUrl: GEMINI_BASE_URL,
+          model: env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL,
+          key: env.GEMINI_API_KEY.trim(),
+          attempts: 1,
+        }]
+      : []),
+  ]
+  let lastStatus: number | undefined
+  let timedOut = false
+  let badOutput = false
+  let unreachable = false
+  for (const provider of providers) {
+    for (let attempt = 0; attempt < provider.attempts; attempt++) {
+      if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 1000))
+      const controller = new AbortController()
+      // Keep the whole chain under Cloudflare's ~15s gateway limit; a longer
+      // retry chain gets cut as a plain 502 before it can fall back.
+      const timeout = setTimeout(() => controller.abort(), provider.name === 'agnes' ? 4000 : 6000)
+      try {
+        const response = await fetch(provider.baseUrl + '/chat/completions', {
+          method: 'POST',
+          redirect: 'error',
+          headers: {
+            'content-type': 'application/json',
+            authorization: 'Bearer ' + provider.key,
+            'user-agent': 'kiln-log/1.0 (+https://kiln.openserve.cloud)',
+          },
+          body: JSON.stringify({
+            model: provider.model,
+            temperature: 0.2,
+            messages: [{ role: 'user', content: prompt }],
+          }),
+          signal: controller.signal,
+        })
+        if (!response.ok) {
+          lastStatus = response.status
+          // Only 429/5xx are worth a retry or the fallback provider.
+          if (response.status !== 429 && response.status < 500) break
+          continue
+        }
+        const data = await response.json().catch(reason => {
+          if (controller.signal.aborted) throw reason
+          return undefined
+        }) as { choices?: { message?: { content?: unknown } }[] } | undefined
+        const text = data?.choices?.[0]?.message?.content
+        const forecast = typeof text === 'string' ? parseAiForecast(text, current) : undefined
+        if (!forecast) { badOutput = true; break }
+        if (temperatures.length === 1) forecast.confidence = '低'
+        return json({ ...forecast, model: provider.model, provider: provider.name })
+      } catch {
+        timedOut = controller.signal.aborted
+        if (!timedOut) unreachable = true
+      } finally {
+        clearTimeout(timeout)
+      }
     }
-    if (!response?.ok) return json({ error: 'ai-error', status: response?.status }, 502)
-
-    const data = await response.json().catch(reason => {
-      if (controller.signal.aborted) throw reason
-    }) as { choices?: { message?: { content?: unknown } }[] } | undefined
-    const text = data?.choices?.[0]?.message?.content
-    const forecast = typeof text === 'string' ? parseAiForecast(text, current) : undefined
-    if (!forecast) return json({ error: 'ai-bad-output' }, 502)
-    if (temperatures.length === 1) forecast.confidence = '低'
-    return json({ ...forecast, model, provider: 'agnes' })
-  } catch {
-    return controller.signal.aborted
-      ? json({ error: 'ai-timeout' }, 504)
-      : json({ error: 'ai-unreachable' }, 502)
-  } finally {
-    clearTimeout(timeout)
   }
+  if (badOutput) return json({ error: 'ai-bad-output' }, 502)
+  if (unreachable && lastStatus === undefined) return json({ error: 'ai-unreachable' }, 502)
+  return timedOut && lastStatus === undefined
+    ? json({ error: 'ai-timeout' }, 504)
+    : json({ error: 'ai-error', status: lastStatus }, 502)
 }

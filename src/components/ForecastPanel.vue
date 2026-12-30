@@ -13,12 +13,12 @@ const props = defineProps<{
   aiError?: string
 }>()
 
-const agnes = computed(() => props.aiState === 'ready' ? props.ai : undefined)
+const agnes = computed(() => props.ai)
 const points = computed(() => agnes.value?.points ?? props.local?.points ?? [])
 const main = computed(() => points.value.find(p => p.minutes === 15))
 const unavailable = computed(() => {
   if (props.aiState === 'offline') return '当前离线'
-  if (props.aiState === 'error') return 'Agnes 预测暂不可用' + (props.aiError ? '（' + props.aiError + '）' : '')
+  if (props.aiState === 'error') return 'AI 预测暂不可用' + (props.aiError ? '（' + props.aiError + '）' : '')
   return ''
 })
 
@@ -51,7 +51,7 @@ const basis = computed(() => {
     <div class="head">
       <h2><Sparkles :size="19" /> AI 温度预测</h2>
       <span class="chip" role="status">
-        <template v-if="aiState === 'loading'">Agnes 预测中…</template>
+        <template v-if="aiState === 'loading'">AI 预测中…</template>
         <template v-else-if="local?.unsettled">{{ local.unsettledReason }} · 趋势未稳</template>
         <template v-else-if="aiState === 'ready' && aiUpdatedAt">{{ clock(aiUpdatedAt) }} 更新</template>
         <template v-else-if="local?.stale">历史记录</template>
@@ -60,7 +60,7 @@ const basis = computed(() => {
     </div>
 
     <p v-if="!local || local.status === 'need-temperature'" class="hint">
-      记下第一次温度后，Agnes 就能开始预测；之后添柴、调风机、动闸板或窑门，每记一笔都会重新预测。
+      记下第一次温度后，AI 就能开始预测；之后添柴、调风机、动闸板或窑门，每记一笔都会重新预测。
     </p>
     <p v-else-if="!agnes && local.status === 'need-second-reading'" class="hint">
       最近一次测温 {{ local.lastReadingValue }}°C。<template v-if="unavailable">{{ unavailable }}。</template>
@@ -85,7 +85,7 @@ const basis = computed(() => {
       </p>
       <p v-if="agnes?.advice" class="advice">{{ agnes.advice }}</p>
       <small class="basis">
-        {{ agnes ? 'Agnes' : '本机模型' }}预测 · 信心{{ agnes?.confidence ?? local.confidence }} · {{ basis }}。停火以火照为准。
+        {{ agnes ? (agnes.provider === 'gemini' ? 'Gemini' : 'Agnes') : '本机模型' }}预测 · 信心{{ agnes?.confidence ?? local.confidence }} · {{ basis }}。停火以火照为准。
         <template v-if="unavailable">{{ unavailable }}，当前显示本机模型。</template>
       </small>
     </template>

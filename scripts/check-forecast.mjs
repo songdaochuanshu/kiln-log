@@ -221,7 +221,7 @@ test('Pages Function times out while reading the upstream body', async t => {
   }))
   const pending = post(valid)
   await readingBody
-  t.mock.timers.tick(25000)
+  for (let i = 0; i < 8; i++) { t.mock.timers.tick(10000); await new Promise(resolve => setImmediate(resolve)) }
   const response = await pending
   assert.equal(response.status, 504)
   assert.deepEqual(await response.json(), { error: 'ai-timeout' })
