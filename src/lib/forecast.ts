@@ -256,11 +256,24 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
   // Extrapolating a long gap is guesswork; cap the centre line and let the
   // interval say so.
   const effectiveGap = Math.min(gapMinutes, 45)
-  // Wood burns down: the ramp is not linear. Slope decays exponentially
-  // (tau ~30 min) so the centre line bends over and flattens as the charge
-  // is spent, instead of climbing at today's rate forever.
-  const TAU = 30
-  const decayedRise = (minutes: number) => slope * TAU * (1 - Math.exp(-minutes / TAU))
+  // One charge of wood burns in an S-curve: fresh wood is not yet burning
+  // (temperature dips, handled by effects), then it catches and the ramp
+  // steepens, then the charge is spent and the ramp flattens to a stop.
+  // Scale the shape so today's measured slope is the rate right now.
+  const lastWood = firing.entries.filter(e => e.kind === 'wood' && e.at <= anchorAt).at(-1)
+  const woodAge = lastWood ? Math.min(45, (anchorAt - lastWood.at) / MINUTE) : 18
+  const burnFactor = (age: number) =>
+    (1 - Math.exp(-age / 8)) * Math.exp(-Math.max(0, age - 18) / 25)
+  const nowFactor = Math.max(0.15, burnFactor(woodAge))
+  const decayedRise = (minutes: number) => {
+    if (slope <= 0) return slope * 30 * (1 - Math.exp(-minutes / 30))
+    let area = 0
+    const steps = Math.max(1, Math.round(minutes))
+    for (let i = 0; i < steps; i++) {
+      area += burnFactor(woodAge + (i + 0.5) * minutes / steps) * minutes / steps
+    }
+    return slope / nowFactor * area
+  }
   const centreAt = (minutes: number) => {
     const fromReading = effectiveGap + minutes
     const offset = effects.reduce(
