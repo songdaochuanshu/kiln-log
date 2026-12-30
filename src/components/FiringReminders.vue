@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { Bell } from 'lucide-vue-next'
-import type { Firing } from '../lib/firing'
+import { clock, type Firing } from '../lib/firing'
 import type { Forecast } from '../lib/forecast'
-import { nextTemperatureNode, type NodeReminder, type StokeReminder } from '../lib/reminders'
+import { nextTemperatureNode, type MissedWoodReminder, type NodeReminder, type StokeReminder } from '../lib/reminders'
 
-const props = defineProps<{ firing: Firing; forecast?: Forecast; reminders: NodeReminder[]; stoke?: StokeReminder }>()
-const emit = defineEmits<{ dismiss: [] }>()
+const props = defineProps<{
+  firing: Firing; forecast?: Forecast; reminders: NodeReminder[]; stoke?: StokeReminder
+  missedWood?: MissedWoodReminder; busy: boolean
+}>()
+const emit = defineEmits<{ dismiss: []; dismissMissedWood: []; backfillMissedWood: [] }>()
 const next = computed(() => nextTemperatureNode(props.firing, props.forecast))
 
 function comparisonTime(ms: number) {
@@ -23,14 +26,27 @@ watch([() => props.reminders.length, () => props.stoke], ([count, stoke], [previ
 </script>
 
 <template>
-  <div v-if="reminders.length || stoke" class="arrival">
+  <div v-if="missedWood" class="arrival missed-wood">
+    <div class="notice" role="alert">
+      <Bell :size="20" aria-hidden="true" />
+      <div>
+        <strong>刚才是不是添柴了？</strong>
+        <span class="comparison">（{{ clock(missedWood.lowAt).slice(0, 5) }} 掉到 {{ missedWood.lowTemperature }}℃）</span>
+      </div>
+    </div>
+    <div class="choices">
+      <button type="button" :disabled="busy" @click="emit('backfillMissedWood')">是，补记添柴</button>
+      <button type="button" :disabled="busy" @click="emit('dismissMissedWood')">不是</button>
+    </div>
+  </div>
+  <div v-if="reminders.length || (stoke && !missedWood)" class="arrival">
     <div class="notice" role="alert">
       <Bell :size="20" aria-hidden="true" />
       <ul>
         <li v-for="reminder in reminders" :key="reminder.temperature">
           到 <strong>{{ reminder.temperature }}℃</strong> 了：{{ reminder.actions.join('，') }}
         </li>
-        <li v-if="stoke">
+        <li v-if="stoke && !missedWood">
           <strong>温度没升，该添柴了</strong>
           <span class="comparison">{{ stoke.temperature }}℃，{{ comparisonTime(stoke.comparisonMs) }}前 {{ stoke.previousTemperature }}℃</span>
         </li>
@@ -59,6 +75,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 li + li { margin-top: 4px; }
 .comparison { display: block; font-size: 14px; }
 button { min-height: 44px; margin-left: auto; padding: 4px 9px; background: #fffaf0; color: #823910; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .next { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; background: var(--celadon); color: var(--glaze); }
 .eta { font: 600 14px var(--meter); }
 </style>

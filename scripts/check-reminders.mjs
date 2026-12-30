@@ -4,9 +4,11 @@ import { createServer } from 'vite'
 
 const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false } })
 after(() => vite.close())
-const { nextTemperatureNode, stokeReminder, temperatureReminders } = await vite.ssrLoadModule('/src/lib/reminders.ts')
+const { missedWoodBackfill, missedWoodReminder, nextTemperatureNode, stokeReminder, temperatureReminders } =
+  await vite.ssrLoadModule('/src/lib/reminders.ts')
 const { backupFile, readBackup } = await vite.ssrLoadModule('/src/lib/backup.ts')
 const { lastWoodTime, timelineEntries } = await vite.ssrLoadModule('/src/lib/firing.ts')
+const { woodCycles } = await vite.ssrLoadModule('/src/lib/woodCycles.ts')
 
 const now = Date.UTC(2026, 0, 2, 18)
 const entry = (age, action) => ({ ...action, id: '1-2-3-' + age, at: now - age * 60_000 })
@@ -156,4 +158,99 @@ test('the timeline filter keeps all kinds of operations in order and hides tempe
   assert.deepEqual(timelineEntries(entries, false), entries)
   assert.deepEqual(timelineEntries(entries, true), operations)
   assert.deepEqual(timelineEntries([reading(1, 872)], true), [])
+})
+
+test('a live rebound after a recent drop asks at the first low and uses the last peak as the onset', () => {
+  const log = firing([reading(5, 903), reading(4, 903), reading(3, 900), reading(2, 895), reading(1, 895)])
+  const rebound = reading(0, 896)
+  assert.deepEqual(missedWoodReminder(log, rebound, 'live'), {
+    startAt: now - 4 * 60_000, lowAt: now - 2 * 60_000, lowTemperature: 895, detectedAt: now,
+  })
+  assert.equal(missedWoodReminder(log, rebound, 'backfill'), undefined)
+  assert.equal(missedWoodReminder(log, reading(0, 895), 'live'), undefined)
+  assert.equal(missedWoodReminder(firing([reading(5.1, 904), reading(2, 895)]), rebound, 'live'), undefined)
+  assert.equal(missedWoodReminder(firing([reading(2, 902), reading(1, 895)]), rebound, 'live'), undefined)
+  assert.equal(missedWoodReminder(firing([reading(2, 1000), reading(1, 989)]), reading(0, 990), 'live'), undefined)
+  assert.ok(missedWoodReminder(firing([reading(2, 1000), reading(1, 988)]), reading(0, 989), 'live'))
+})
+
+test('recorded wood, door closure, fan and damper actions explain a dip', () => {
+  for (const action of [
+    { kind: 'wood' }, { kind: 'door', value: '关闭' },
+    { kind: 'fan', mode: 'voltage', value: 120 }, { kind: 'damper', value: '关' },
+  ]) {
+    assert.equal(missedWoodReminder(firing([reading(3, 903), entry(2, action), reading(1, 895)]),
+      reading(0, 896), 'live'), undefined)
+  }
+})
+
+test('the persisted asked time prevents a skipped dip from prompting again after reload', async () => {
+  const entries = [reading(3, 905), reading(2, 895), reading(1, 895)]
+  const log = firing(entries)
+  assert.ok(missedWoodReminder(log, reading(0, 896), 'live'))
+  // Saving the question precedes the UI, so dismissing it needs no second write.
+  const [restored] = readBackup(await backupFile([{ ...log, missedWoodAskedAt: now }]).text())
+  assert.equal(missedWoodReminder(restored, reading(0, 896), 'live'), undefined)
+  restored.entries.push(reading(0, 896))
+  assert.equal(missedWoodReminder(restored, reading(-1, 897), 'live'), undefined)
+  restored.entries.push(reading(-1, 904), reading(-2, 895))
+  assert.ok(missedWoodReminder(restored, reading(-3, 896), 'live'))
+})
+
+test('confirming a missed wood entry uses the onset and skips a duplicate if already recorded', () => {
+  const log = firing([reading(3, 903), reading(1, 895)])
+  const prompt = missedWoodReminder(log, reading(0, 896), 'live')
+  log.missedWoodAskedAt = prompt.detectedAt
+  const backfill = missedWoodBackfill(log, prompt, 'wood-id')
+  assert.deepEqual(backfill, { kind: 'wood', id: 'wood-id', at: now - 3 * 60_000 })
+  assert.notEqual(backfill.at, prompt.lowAt)
+  log.entries.push(backfill)
+  assert.equal(missedWoodBackfill(log, prompt, 'another-id'), undefined)
+})
+
+test('wood cycles use consecutive wood times, net boundary gain, and the recorded trough', () => {
+  const wood = age => entry(age, { kind: 'wood' })
+  const entries = [
+    reading(26, 870), wood(25), reading(24, 862), reading(14, 908), wood(13),
+    reading(12, 898), reading(2, 934), wood(1),
+  ]
+  const first = woodCycles(entries, now - 4 * 60_000)
+  assert.deepEqual(first.previous, {
+    startAt: wood(25).at, endAt: wood(13).at, startTemperature: 870,
+    minutes: 12, gain: 38, lowest: 862, peakAboveEnd: 0,
+  })
+  const current = woodCycles(entries, now)
+  assert.equal(current.previous.startAt, wood(13).at)
+  assert.equal(current.previous.gain, 26)
+  assert.equal(current.previous.lowest, 898)
+  assert.equal(current.prediction.minutesUntilWood, 11)
+  assert.equal(current.prediction.peak, 966)
+  const beforeStart = woodCycles([reading(15, 860), wood(14), reading(13, 880), reading(2, 898), wood(1)], now)
+  assert.equal(beforeStart.previous.gain, 38)
+  assert.equal(beforeStart.previous.lowest, 880)
+})
+
+test('cycle predictions need recent boundary readings and history from the same temperature band', () => {
+  const wood = age => entry(age, { kind: 'wood' })
+  assert.deepEqual(woodCycles([wood(14), reading(1, 900)], now), { enoughWood: false })
+  const missing = woodCycles([wood(14), reading(7, 900), wood(1)], now)
+  assert.equal(missing.previous, undefined)
+  assert.equal(missing.prediction, undefined)
+  const differentBand = woodCycles([reading(15, 975), wood(14), reading(2, 1000), wood(1)], now)
+  assert.equal(differentBand.previous.gain, 25)
+  assert.equal(differentBand.prediction, undefined)
+  const farApart = woodCycles([reading(15, 800), wood(14), reading(2, 905), wood(1)], now)
+  assert.equal(farApart.prediction, undefined)
+})
+
+test('the current trend adjusts the cycle estimate and the late-fire range is narrower', () => {
+  const wood = age => entry(age, { kind: 'wood' })
+  const early = [reading(15, 920), wood(14), reading(3, 936), wood(2)]
+  const late = [reading(15, 1120), wood(14), reading(3, 1136), wood(2)]
+  const earlyPrediction = woodCycles(early, now).prediction
+  const latePrediction = woodCycles(late, now).prediction
+  assert.ok(latePrediction.gainHigh - latePrediction.gainLow < earlyPrediction.gainHigh - earlyPrediction.gainLow)
+  const climbing = woodCycles([...late, reading(1.5, 1124), reading(0, 1142)], now).prediction
+  assert.ok(climbing.gainHigh > latePrediction.gainHigh)
+  assert.ok(climbing.peak >= 1142)
 })

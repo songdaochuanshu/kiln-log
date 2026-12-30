@@ -39,6 +39,10 @@
 
 记温区顶部常驻显示「上次添柴 21:02 · 6 分钟前」，每 30 秒更新时间。还没记过时显示「还没记添柴」。时间线默认「全部」，切到「只看操作」可查看添柴、风机、闸板、窑门和点火记录。浏览器会记住选择。
 
+实时记温时，若最近 5 分钟内先掉温再回升，且没有添柴、关窑门、调风机或动闸板记录可解释，会问「刚才是不是添柴了？」。按掉温前的窑温分段，低于 1000℃ 至少掉 8℃，后火至少掉 12℃。点「是，补记添柴」会在开始掉温前的最后一笔读数时刻插入记录。点「不是」关闭，同一次掉温刷新后也不会重问。
+
+上次添柴下方显示最近一个完整周期的净升温、耗时和最低读数。一个周期从一次添柴到下一次，净升温取两端各自最近 3 分钟内的最后一笔测温之差。本轮预测在本机参考同属前火或后火、起始温度与当前相差不到 100℃ 的最近最多三轮的净升温和耗时，有当前回升走势时也纳入。面板提示净升温范围、估计峰值和距常见添柴间隔的时间，后火的升温范围会收窄。添柴少于两次时显示「再记一轮添柴就能算」。
+
 ## 本地运行
 
 建议使用 Node.js 22.12+ 和 npm。在项目根目录执行以下命令。
@@ -87,6 +91,8 @@ Kiln Log is a mobile-first, Chinese-language firing journal for wood-fired kilns
 - Live readings that cross a threshold show a dismissible, one-time banner and vibrate when supported. The recorder previews the next applicable action and shows an ETA when the on-device heating rate is positive. Backfilling and editing do not trigger banners. See the table above for this kiln’s thresholds.
 - If a live reading is flat or lower than the most recent reading from 45 seconds to 3 minutes earlier, the banner suggests adding wood and shows the comparison. After adding wood, the reminder pauses for 10 minutes below 1000°C and 5 minutes at or above 1000°C, based on the new reading. Closing the door pauses reminders for 10 minutes. Fan or damper changes pause them for 5 minutes. The on-device model estimates a deeper, shorter dip if the last reading before adding wood was at least 1000°C. It stops after the firing reaches 1220°C. The 5-minute cooldown is saved per firing and resets when a subsequent wood addition is logged.
 - The recorder shows the last wood addition's local time and elapsed minutes at the top, updated every 30 seconds. The timeline defaults to All and remembers whether you switch to Actions only.
+- An unexplained drop followed by a rebound within five minutes can ask whether you added wood. Confirm to backfill the addition at the last reading before the drop, or dismiss the question for that dip.
+- The recorder shows the latest complete wood cycle's net gain, duration and low. The on-device estimate uses up to three cycles starting within 100°C of current temperatures and in the same firing phase and the current recovery trend when available. The predicted gain range narrows in late fire.
 - The chart uses ignition as elapsed time zero for each firing, including comparisons. Without an ignition entry, the earlier of creation and the first entry sets zero. The ignition marker and actions outside the measured interval sit on the time axis. Other actions sit on the line between readings.
 - Export every event as CSV with local dates, times and epoch milliseconds. The PNG includes the full chart, optional comparison and latest 18 events. Save it or use native file sharing where supported.
 
