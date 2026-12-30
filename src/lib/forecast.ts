@@ -91,7 +91,7 @@ function readingsOf(firing: Firing, now: number): Reading[] {
 function recentTrend(readings: Reading[], last: Reading) {
   const window = readings
     .filter(r => last.at - r.at <= 120 * MINUTE)
-    .slice(-8)
+    .slice(-12)
   if (window.length < 2) return { slope: undefined, spread: 12, used: window.length, span: 0 }
   const xs = window.map(r => (r.at - last.at) / MINUTE)
   const ys = window.map(r => r.value)
@@ -108,7 +108,7 @@ function recentTrend(readings: Reading[], last: Reading) {
   const span = -xs[0]
   if (!denominator || span < 1) return { slope: undefined, spread: 12, used: window.length, span }
   // Two readings a minute apart make a noisy slope; shrink it toward flat.
-  const slope = clamp(numerator / denominator, -6, 6) * (span / (span + 6))
+  const slope = clamp(numerator / denominator, -6, 6) * (span / (span + 2))
   const residuals = window.map((r, i) => ys[i] - (last.value + slope * xs[i]))
   const spread = Math.sqrt(
     residuals.reduce((sum, r, i) => sum + weights[i] * r * r, 0) / weightSum,
@@ -217,7 +217,10 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
   const before = recovery && readings.filter(reading => reading.at <= recovery.at &&
     recovery.at - reading.at <= RECOVERY_WINDOW)
   const preRecovery = before?.at(-1)
-  const trend = before && preRecovery ? recentTrend(before, preRecovery) : recentTrend(readings, last)
+  // Pre-stoke trend only while the dip is still unfolding; once the charge
+  // is burning, the measured post-stoke ramp is the truth.
+  const trend = before && preRecovery && anchorAt - recovery.at <= 12 * MINUTE
+    ? recentTrend(before, preRecovery) : recentTrend(readings, last)
   const history = historySlope(others, preRecovery?.value ?? last.value, now)
   let slope: number | undefined
   if (trend.slope !== undefined && history.slope !== undefined) {
