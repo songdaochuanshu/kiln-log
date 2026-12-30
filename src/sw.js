@@ -17,6 +17,9 @@ async function clean(response) {
 }
 
 self.addEventListener('install', event => {
+  // Take over immediately: the operator refreshes mid-firing and must get
+  // the new version, not wait until every tab is closed.
+  self.skipWaiting()
   event.waitUntil(caches.open(current).then(cache => Promise.all(
     files.map(async url => {
       const response = await fetch(new Request(url, { cache: 'reload' }))

@@ -33,8 +33,18 @@ onMounted(() => {
   window.addEventListener('offline', check)
   window.addEventListener('pageshow', check)
   check()
-  worker.register('./sw.js').catch(() => {
+  worker.register('./sw.js').then(registration => {
+    registration.update().catch(() => {})
+    window.setInterval(() => registration.update().catch(() => {}), 60000)
+  }).catch(() => {
     if (!worker.controller) state.value = 'unknown'
+  })
+  // A new version took over: reload once so the page actually runs it.
+  let reloading = false
+  worker.addEventListener('controllerchange', () => {
+    if (reloading || !worker.controller) return
+    reloading = true
+    window.location.reload()
   })
 })
 
