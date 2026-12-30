@@ -256,12 +256,17 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
   // Extrapolating a long gap is guesswork; cap the centre line and let the
   // interval say so.
   const effectiveGap = Math.min(gapMinutes, 45)
+  // Wood burns down: the ramp is not linear. Slope decays exponentially
+  // (tau ~30 min) so the centre line bends over and flattens as the charge
+  // is spent, instead of climbing at today's rate forever.
+  const TAU = 30
+  const decayedRise = (minutes: number) => slope * TAU * (1 - Math.exp(-minutes / TAU))
   const centreAt = (minutes: number) => {
     const fromReading = effectiveGap + minutes
     const offset = effects.reduce(
       (sum, effect) => sum + effect.offset((anchorAt - effect.at) / MINUTE + minutes), 0,
     )
-    return clamp(last.value + slope * fromReading + offset - measuredOffset, 0, 2000)
+    return clamp(last.value + decayedRise(fromReading) + offset - measuredOffset, 0, 2000)
   }
 
   const baseHalf = 5 + Math.min(18, trend.spread)
