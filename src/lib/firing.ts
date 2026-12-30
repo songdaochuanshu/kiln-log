@@ -19,6 +19,8 @@ export interface Firing {
   stokeRemindedAt?: number
 }
 
+export const LATE_FIRE_TEMPERATURE = 1000
+
 export const labels = {
   temperature: '温度', fan: '风机电压', wood: '添柴', damper: '闸板', door: '窑门', ignition: '点火',
 }

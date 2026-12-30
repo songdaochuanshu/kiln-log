@@ -41,6 +41,16 @@ test('closing the door dips and recovers; leaving it ajar only widens the band',
   assert.ok(ajar.points[0].high - ajar.points[0].low > baseline.points[0].high - baseline.points[0].low)
 })
 
+test('wood added from 1000°C dips deeper at first and recovers sooner', () => {
+  function woodOffset(temperature, minutesAgo) {
+    const readings = [reading(18, temperature - 20), reading(12, temperature)]
+    return measure(readings).current - measure([...readings, entry(minutesAgo, { kind: 'wood' })]).current
+  }
+  assert.ok(woodOffset(1000, 2) > woodOffset(999, 7))
+  assert.ok(woodOffset(1000, 10) < woodOffset(999, 10))
+  assert.ok(woodOffset(1000, 10) < woodOffset(1000, 2))
+})
+
 test('higher fan voltage lifts the projected temperature and switching off lowers it', () => {
   const baseline = measure(rising)
   assert.ok(measure([...rising, voltage(0, 200)]).points[1].value > baseline.points[1].value)

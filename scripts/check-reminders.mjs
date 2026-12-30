@@ -93,15 +93,24 @@ test('the comparison window includes 45 seconds and 3 minutes and ignores readin
   assert.equal(stokeReminder(firing([reading(3.01, 872), reading(0.74, 872)]), reading(0, 871), 'live'), undefined)
 })
 
-test('recent wood, closed door, fan and damper changes suppress stoke reminders', () => {
+test('wood suppresses reminders for ten minutes below 1000°C and five minutes from 1000°C', () => {
+  for (const [value, minutes] of [[999, 10], [1000, 5], [1050, 5]]) {
+    const recentWood = firing([entry(minutes - 0.01, { kind: 'wood' }), reading(1, value)])
+    const settledWood = firing([entry(minutes, { kind: 'wood' }), reading(1, value)])
+    assert.equal(stokeReminder(recentWood, reading(0, value), 'live'), undefined)
+    assert.ok(stokeReminder(settledWood, reading(0, value), 'live'))
+    assert.equal(stokeReminder(settledWood, reading(0, value + 1), 'live'), undefined)
+  }
+})
+
+test('a closed door, fan and damper changes have the same quiet windows in late fire', () => {
   for (const [action, minutes] of [
-    [{ kind: 'wood' }, 10],
     [{ kind: 'door', value: '关闭' }, 10],
     [{ kind: 'fan', mode: 'voltage', value: 120 }, 5],
     [{ kind: 'damper', value: '开' }, 5],
   ]) {
-    assert.equal(stokeReminder(firing([entry(minutes - 0.01, action), reading(1, 872)]), reading(0, 871), 'live'), undefined)
-    assert.ok(stokeReminder(firing([entry(minutes, action), reading(1, 872)]), reading(0, 871), 'live'))
+    assert.equal(stokeReminder(firing([entry(minutes - 0.01, action), reading(1, 1051)]), reading(0, 1050), 'live'), undefined)
+    assert.ok(stokeReminder(firing([entry(minutes, action), reading(1, 1051)]), reading(0, 1050), 'live'))
   }
   assert.ok(stokeReminder(firing([reading(1, 872), entry(0.5, { kind: 'door', value: '留缝' }),
     entry(-1, { kind: 'wood' })]), reading(0, 871), 'live'))

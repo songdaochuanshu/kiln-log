@@ -1,4 +1,4 @@
-import { legacyFan, type Entry, type Firing } from './firing'
+import { LATE_FIRE_TEMPERATURE, legacyFan, type Entry, type Firing } from './firing'
 import type { Forecast } from './forecast'
 
 interface NodeAction {
@@ -28,7 +28,9 @@ const MINUTE_MS = 60_000
 const STOKE = {
   minimumComparisonMs: 45_000,
   maximumComparisonMs: 3 * MINUTE_MS,
-  woodAndDoorQuietMs: 10 * MINUTE_MS,
+  earlyWoodQuietMs: 10 * MINUTE_MS,
+  lateWoodQuietMs: 5 * MINUTE_MS,
+  doorQuietMs: 10 * MINUTE_MS,
   fanAndDamperQuietMs: 5 * MINUTE_MS,
   cooldownMs: 5 * MINUTE_MS,
   coneCheckTemperature: 1220,
@@ -38,13 +40,13 @@ export function stokeReminder(firing: Firing, entry: Entry, source: RecordSource
   if (source !== 'live' || entry.kind !== 'temperature' || entry.value >= STOKE.coneCheckTemperature) return
   if (firing.stokeRemindedAt !== undefined && entry.at - firing.stokeRemindedAt < STOKE.cooldownMs) return
 
+  const woodQuietMs = entry.value >= LATE_FIRE_TEMPERATURE ? STOKE.lateWoodQuietMs : STOKE.earlyWoodQuietMs
   let previous: Extract<Entry, { kind: 'temperature' }> | undefined
   for (const past of firing.entries) {
     const age = entry.at - past.at
     if (age < 0) continue
-    if (past.kind === 'wood' || (past.kind === 'door' && past.value === '关闭')) {
-      if (age < STOKE.woodAndDoorQuietMs) return
-    }
+    if (past.kind === 'wood' && age < woodQuietMs) return
+    if (past.kind === 'door' && past.value === '关闭' && age < STOKE.doorQuietMs) return
     if (past.kind === 'fan' || past.kind === 'damper') {
       if (age < STOKE.fanAndDamperQuietMs) return
     }

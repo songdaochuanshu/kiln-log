@@ -35,7 +35,7 @@
 
 ### 添柴提醒与操作记录
 
-实时记温时，和 45 秒到 3 分钟前窗口内最近的一笔测温比。温度持平或下降时，横幅显示「温度没升，该添柴了」及两笔温度，支持震动的设备震动一次，点「知道了」关闭。窗口内没有读数、补记或编辑时都不触发。添柴或关窑门后 10 分钟内、调风机或动闸板后 5 分钟内不提醒。烧制达到 1220℃ 后停发添柴提醒，停火以火照为准。同一窑两次提醒至少间隔 5 分钟，之后记录添柴会重置计时。提醒时间保存在本机和 JSON 备份里，刷新不会重弹同一笔。
+实时记温时，和 45 秒到 3 分钟前窗口内最近的一笔测温比。温度持平或下降时，横幅显示「温度没升，该添柴了」及两笔温度，支持震动的设备震动一次，点「知道了」关闭。窗口内没有读数、补记或编辑时都不触发。添柴后按新记的窑温决定静默时间。低于 1000℃ 时静默 10 分钟，达到 1000℃ 时进入后火段，静默 5 分钟。关窑门后静默 10 分钟，调风机或动闸板后静默 5 分钟。烧制达到 1220℃ 后停发添柴提醒，停火以火照为准。同一窑两次提醒至少间隔 5 分钟，之后记录添柴会重置计时。提醒时间保存在本机和 JSON 备份里，刷新不会重弹同一笔。添柴后还没记新温度时，本机预测按添柴前的最后读数选用偏移。该读数达到 1000℃ 时，模型估计掉温更深、来得更早、也恢复得更快。
 
 记温区顶部常驻显示「上次添柴 21:02 · 6 分钟前」，每 30 秒更新时间。还没记过时显示「还没记添柴」。时间线默认「全部」，切到「只看操作」可查看添柴、风机、闸板、窑门和点火记录。浏览器会记住选择。
 
@@ -85,7 +85,7 @@ Kiln Log is a mobile-first, Chinese-language firing journal for wood-fired kilns
 - Choose 「补记一笔」 to enter a missed event. Wood added 15 minutes ago is selected by default. The other shortcuts are 5, 30 and 60 minutes ago. You can enter a local date and time down to the second.
 - After the first temperature reading, saving, backfilling, editing or deleting an event requests a forecast from Agnes. Opening a firing whose latest event is over 60 minutes old skips the request. When offline or waiting for Agnes, or if the request fails, the on-device model estimates the trend when enough data is available.
 - Live readings that cross a threshold show a dismissible, one-time banner and vibrate when supported. The recorder previews the next applicable action and shows an ETA when the on-device heating rate is positive. Backfilling and editing do not trigger banners. See the table above for this kiln’s thresholds.
-- If a live reading is flat or lower than the most recent reading from 45 seconds to 3 minutes earlier, the banner suggests adding wood and shows the comparison. It pauses for 10 minutes after adding wood or closing the door and for 5 minutes after adjusting the fan or damper. It stops after the firing reaches 1220°C. The 5-minute cooldown is saved per firing and resets when a subsequent wood addition is logged.
+- If a live reading is flat or lower than the most recent reading from 45 seconds to 3 minutes earlier, the banner suggests adding wood and shows the comparison. After adding wood, the reminder pauses for 10 minutes below 1000°C and 5 minutes at or above 1000°C, based on the new reading. Closing the door pauses reminders for 10 minutes. Fan or damper changes pause them for 5 minutes. The on-device model estimates a deeper, shorter dip if the last reading before adding wood was at least 1000°C. It stops after the firing reaches 1220°C. The 5-minute cooldown is saved per firing and resets when a subsequent wood addition is logged.
 - The recorder shows the last wood addition's local time and elapsed minutes at the top, updated every 30 seconds. The timeline defaults to All and remembers whether you switch to Actions only.
 - The chart uses ignition as elapsed time zero for each firing, including comparisons. Without an ignition entry, the earlier of creation and the first entry sets zero. The ignition marker and actions outside the measured interval sit on the time axis. Other actions sit on the line between readings.
 - Export every event as CSV with local dates, times and epoch milliseconds. The PNG includes the full chart, optional comparison and latest 18 events. Save it or use native file sharing where supported.
