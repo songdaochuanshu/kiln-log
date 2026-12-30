@@ -215,6 +215,16 @@ function parseAiForecast(text: string, current: number): AiForecast | undefined 
 }
 
 export async function onRequestPost(context: { request: Request; env: Env }) {
+  try {
+    return await handlePost(context)
+  } catch (error) {
+    // Surface the failure as JSON instead of Cloudflare's plain 502 page;
+    // the message never contains the API key.
+    return json({ error: 'function-error', detail: String(error).slice(0, 200) }, 500)
+  }
+}
+
+async function handlePost(context: { request: Request; env: Env }) {
   const { request, env } = context
   if (request.headers.get('origin') !== new URL(request.url).origin) {
     return json({ error: 'forbidden' }, 403)
