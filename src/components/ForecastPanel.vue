@@ -10,6 +10,7 @@ const props = defineProps<{
   ai?: AiForecast
   aiState: AiState
   aiUpdatedAt?: number
+  aiError?: string
 }>()
 
 const agnes = computed(() => props.aiState === 'ready' ? props.ai : undefined)
@@ -17,7 +18,7 @@ const points = computed(() => agnes.value?.points ?? props.local?.points ?? [])
 const main = computed(() => points.value.find(p => p.minutes === 15))
 const unavailable = computed(() => {
   if (props.aiState === 'offline') return '当前离线'
-  if (props.aiState === 'error') return 'Agnes 预测暂不可用'
+  if (props.aiState === 'error') return 'Agnes 预测暂不可用' + (props.aiError ? '（' + props.aiError + '）' : '')
   return ''
 })
 

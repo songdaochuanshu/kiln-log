@@ -10,7 +10,7 @@ import type { AiForecast, AiState } from '../useForecast'
 
 const props = defineProps<{
   firing: Firing; busy: boolean; message?: string; fanMessage?: string
-  localForecast?: Forecast; ai?: AiForecast; aiState: AiState; aiUpdatedAt?: number
+  localForecast?: Forecast; ai?: AiForecast; aiState: AiState; aiUpdatedAt?: number; aiError?: string
 }>()
 const emit = defineEmits<{ record: [action: Action, reset?: () => void] }>()
 const fan = computed(() => latest(props.firing, 'fan'))
@@ -59,7 +59,7 @@ function recordVoltage(value: number) {
       </div>
     </div>
     <small class="feedback" role="status"><span v-if="message" :key="message">{{ message }}</span></small>
-    <ForecastPanel :local="localForecast" :ai="ai" :ai-state="aiState" :ai-updated-at="aiUpdatedAt" />
+    <ForecastPanel :local="localForecast" :ai="ai" :ai-state="aiState" :ai-updated-at="aiUpdatedAt" :ai-error="aiError" />
     <div class="row">
       <h2><FiringGlyph kind="fan" /> 风机电压</h2>
       <small>{{ fan ? describe(fan) : '未设置' }}</small>

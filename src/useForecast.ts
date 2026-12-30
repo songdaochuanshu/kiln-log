@@ -36,6 +36,7 @@ export function useForecast(
   const ai = ref<AiForecast>()
   const aiState = ref<AiState>('idle')
   const aiUpdatedAt = ref<number>()
+  const aiError = ref<string>()
   let debounce: number | undefined
   let controller: AbortController | undefined
 
@@ -85,7 +86,10 @@ export function useForecast(
           } : undefined,
         }),
       })
-      if (!response.ok) throw new Error('forecast ' + response.status)
+      if (!response.ok) {
+        const detail = await response.json().catch(() => undefined) as { error?: string } | undefined
+        throw new Error('接口 ' + response.status + (detail?.error ? ' ' + detail.error : ''))
+      }
       const data = await response.json() as AiResult
       if (!Array.isArray(data?.points) || data.points.length !== 3
         || !data.points.every((point, i) => point && point.minutes === [10, 15, 30][i]
@@ -96,9 +100,15 @@ export function useForecast(
       if (controller !== request) return
       ai.value = { ...data, anchorAt: base.anchorAt, current: base.current }
       aiState.value = 'ready'
+      aiError.value = undefined
       aiUpdatedAt.value = Date.now()
-    } catch {
-      if (controller === request) aiState.value = navigator.onLine ? 'error' : 'offline'
+    } catch (error) {
+      if (controller === request) {
+        aiState.value = navigator.onLine ? 'error' : 'offline'
+        aiError.value = error instanceof Error
+          ? (error.name === 'AbortError' ? '请求超时' : error.message)
+          : String(error)
+      }
     } finally {
       window.clearTimeout(timeout)
       if (controller === request) controller = undefined
@@ -114,6 +124,7 @@ export function useForecast(
         ai.value = undefined
         aiState.value = 'idle'
         aiUpdatedAt.value = undefined
+        aiError.value = undefined
       }
       if (aiState.value !== 'idle') return
 
@@ -134,5 +145,5 @@ export function useForecast(
     { immediate: true },
   )
 
-  return { local, ai, aiState, aiUpdatedAt }
+  return { local, ai, aiState, aiUpdatedAt, aiError }
 }

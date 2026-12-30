@@ -12,7 +12,7 @@ import Timeline from './components/Timeline.vue'
 
 const { active, recording, status, saving, firings, message, error, start, record, insert, revise, restore, discard } = useLog()
 const others = computed(() => firings.value.filter(f => f.id !== active.value?.id))
-const { local: localForecast, ai, aiState, aiUpdatedAt } = useForecast(active, others, recording)
+const { local: localForecast, ai, aiState, aiUpdatedAt, aiError } = useForecast(active, others, recording)
 const chartForecast = computed(() => {
   const agnes = ai.value
   if (agnes && aiState.value === 'ready') {
@@ -66,7 +66,7 @@ const chartForecast = computed(() => {
       <div :class="{ workspace: recording }">
         <Recorder v-if="recording" :firing="active" :busy="saving > 0" :message="message.recorder"
           :fan-message="message.fan" :local-forecast="localForecast" :ai="ai"
-          :ai-state="aiState" :ai-updated-at="aiUpdatedAt" @record="record" />
+          :ai-state="aiState" :ai-updated-at="aiUpdatedAt" :ai-error="aiError" @record="record" />
         <div class="review">
           <CurvePanel :recorded-id="message.entryId" :firing="active" :others="others"
             :forecast="chartForecast" :forecast-source="aiState === 'ready' ? 'Agnes' : '本机模型'"
