@@ -29,11 +29,20 @@ Live: https://kiln-log.pages.dev
 - **Firing curves**: the ignition marker sets elapsed time zero for each firing, including comparisons. If a firing has no ignition entry, the curve starts at the earlier of creation and its first entry.
 - **Export**: long-image and CSV export of a firing, plus JSON backup of all firings. Restore adds missing firings and skips existing IDs
 
-The forecast endpoint sends up to 60 events from the current firing and a numeric summary from the on-device model, when available, to Agnes. Firing names and IDs stay in the browser. The app provides no cloud sync.
+The forecast endpoint sends up to 60 events from the current firing and a numeric summary from the on-device model, when available, to Agnes. These forecast requests omit firing names and IDs.
+
+## Sync between your devices
+
+- On the device with your existing firings, open the home page and scroll to Settings (「设置」). Enter the sync passphrase in 「同步口令」, tap 「保存口令」, and tap 「上传本地数据到云端」. Wait for the upload confirmation showing the number of firings.
+- On a new device with no firings, open the same site and save the same passphrase. It downloads the cloud records automatically. Once connected, opening the page or saving changes syncs automatically. Tap 「立即同步」 to sync on demand.
+- Firings always save in IndexedDB first. If the app is offline or the endpoint fails, keep recording as usual. Sync retries when the device reconnects or you save another entry. To use local-only mode, leave the passphrase blank or clear and save it.
+- With sync enabled, Cloudflare D1 stores complete firings, including reminder state. If both devices edit the same firing, the more recent version of that whole firing wins. A synced deletion stays deleted even if an offline device still has a copy. Keep using JSON backups for archival copies.
 
 ## Cloudflare Pages
 
 Build the Vue 3 + TypeScript + Vite app with `npm run build` and publish `dist/`. The Pages Function at `/api/forecast` runs on Cloudflare. In the Pages project's **Settings → Variables and Secrets**, add `AGNES_API_KEY` as a **secret** for each environment that should use Agnes. Optional server-side variables are `AGNES_BASE_URL` (defaults to `https://apihub.agnes-ai.com/v1`) and `AGNES_MODEL` (defaults to `agnes-3.0-flash`).
+
+For sync, bind a D1 database as `DB` and set `SYNC_TOKEN` as a secret in every Pages environment that uses it, including Production and Preview as applicable. Set the browser’s sync passphrase to that secret. The `/api/sync` function creates its table on the first authorized, valid request.
 
 ## Development
 

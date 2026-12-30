@@ -63,17 +63,28 @@ npm run build
 npm run preview
 ```
 
+运行 `node --test scripts/*.mjs` 可执行全部测试。同步测试使用本地 SQLite 和模拟 IndexedDB。
+
 构建输出位于 `dist/`。使用 localhost 或 HTTPS，在有网络时首次打开，等页眉显示「离线可用」后再断网。仅有安装图标并不保证缓存已完成。
 
 ## 部署到 Cloudflare Pages
 
 构建命令为 `npm run build`，输出目录为 `dist/`。Pages Function 提供同源的 `/api/forecast`。在项目的「设置 → 变量和机密」中，为需要在线预测的环境添加 `AGNES_API_KEY` **机密变量**。可选服务端变量为 `AGNES_BASE_URL`（默认 `https://apihub.agnes-ai.com/v1`）和 `AGNES_MODEL`（默认 `agnes-3.0-flash`）。
 
+需要同步的环境（Production、Preview 按需分别配置）须绑定 D1 数据库，绑定名为 `DB`，并添加 `SYNC_TOKEN` **机密变量**。浏览器中填写的同步口令应与该变量一致。`/api/sync` 会在首次收到通过鉴权和校验的请求时自动建表。
+
+## 多设备同步
+
+- 在已有记录的手机或电脑上，打开首页，滑到「设置」，填写「同步口令」并点「保存口令」。点「上传本地数据到云端」，等页面显示「已上传 N 场烧制，之后自动同步」。
+- 在没有记录的新设备上，打开同一个站点并保存相同口令，页面会自动拉取云端记录。首次成功后，打开页面或保存记录都会自动同步，也可点「立即同步」。
+- 每笔记录先写入本机。断网或接口失败时仍可照常记，联网后或下次保存记录时会重试同步。把口令留空，或清空后点保存，即可使用纯本地模式。
+- 开启同步后，整场记录（含提醒状态）存到 Cloudflare D1。同一场在两台设备上都有改动时，按更新时间取整场较新的版本。同步删除的烧制不会被旧设备的数据恢复。需要归档时，请继续导出 JSON 备份。
+
 ## 数据与隐私
 
 - 记录写入当前浏览器、当前站点来源下的 IndexedDB 数据库 `kiln-log`，对象仓库为 `firings`。事件时间默认取设备时钟。面板选择存入 localStorage。
 - 旧风机记录显示为「风机旧档位 0（关）」或「风机旧档位 1」至「风机旧档位 5」。CSV 在事件栏保留旧档位，电压栏留空。有实际读数时，可在编辑中点「改为电压」。
-- 同一设备上的不同浏览器、域名或端口不共享数据。没有云端同步。在线预测会把当前烧制最近最多 60 笔事件和可用的本机模型数值摘要经 Pages Function 发给 Agnes。烧制名称和 ID 留在本机。离线缓存仅保存应用文件。
+- 同一设备上的不同浏览器、域名或端口不共享数据。未设置同步口令时，烧制记录只保存在当前浏览器。在线预测会把当前烧制最近最多 60 笔事件和可用的本机模型数值摘要经 Pages Function 发给 Agnes。预测请求不包含烧制名称或 ID。离线缓存仅保存应用文件。
 - 清除站点数据、结束隐私浏览或浏览器回收存储空间可能导致记录丢失。请在首页「烧制历史」中定期点「备份全部」，将 JSON 文件另存到安全位置。
 - 「恢复备份」只接受窑温录 JSON 文件。校验并确认后，按烧制 ID 补回缺少的整窑。已有相同 ID 时会跳过，即使本机少了其中几笔也不会合并。CSV 和 PNG 仅供查阅。
 
@@ -102,6 +113,12 @@ Kiln Log is a mobile-first, Chinese-language firing journal for wood-fired kilns
 - The chart uses ignition as elapsed time zero for each firing, including comparisons. Without an ignition entry, the earlier of creation and the first entry sets zero. The ignition marker and actions outside the measured interval sit on the time axis. Other actions sit on the line between readings.
 - Export every event as CSV with local dates, times and epoch milliseconds. The PNG includes the full chart, optional comparison and latest 18 events. Save it or use native file sharing where supported.
 
+### Sync between devices
+
+On a device with existing firings, open the home page Settings (「设置」), enter and save the passphrase in 「同步口令」, then tap 「上传本地数据到云端」. An empty device downloads the cloud records automatically when you save the same passphrase. After the first successful sync, opening the page and saving records sync automatically. Tap 「立即同步」 to sync on demand.
+
+Each entry saves locally first. Keep recording if the device is offline or the endpoint fails. Sync retries on reconnect or the next save. Clear and save the passphrase for local-only mode. Sync stores the full firings, including reminder state, in D1. The newer whole firing wins a conflict, and synced deletions stay deleted.
+
 ### Run locally
 
 Use Node.js 22.12+ and npm. From the project root, run the following commands and open the local URL printed by Vite.
@@ -124,11 +141,13 @@ Static output goes to `dist/`. Use localhost or HTTPS. Open the app online once 
 
 Build with `npm run build` and publish `dist/`. In the Pages project's **Settings → Variables and Secrets**, set `AGNES_API_KEY` as a secret for environments that need AI forecasts. Optional variables are `AGNES_BASE_URL` (default `https://apihub.agnes-ai.com/v1`) and `AGNES_MODEL` (default `agnes-3.0-flash`).
 
+To enable sync, bind a D1 database named `DB` in Pages and set the `SYNC_TOKEN` secret in each environment that uses sync. Enter the same passphrase in the browser. The first authorized, valid request to `/api/sync` creates the table automatically.
+
 ### Storage and privacy
 
 The browser stores committed firings in IndexedDB, in the `firings` store of the `kiln-log` database. Events default to the device clock. The panel preference uses localStorage. Legacy fan levels 0–5 appear in the CSV event field with voltage left blank. Level 0 means off.
 
-Data stays in the current browser and origin, including the port. There is no cloud sync. Forecasting sends up to 60 events from the current firing and a numeric summary of the on-device forecast, when available, to Agnes through Cloudflare Pages. Firing names and IDs stay in the browser. Clearing site data, closing a private session or browser storage eviction can erase records. Use the history section to save a JSON backup of all firings. Restoring a backup adds only missing firings. It skips matching firing IDs entirely, even when individual entries differ. CSV and PNG files are for review only.
+With no sync passphrase, firing data stays in the current browser and origin, including the port. Forecasting sends up to 60 events from the current firing and a numeric summary of the on-device forecast, when available, to Agnes through Cloudflare Pages. Forecast requests omit firing names and IDs. Clearing site data, closing a private session or browser storage eviction can erase records. Use the history section to save a JSON backup of all firings. Restoring a backup adds only missing firings. It skips matching firing IDs entirely, even when individual entries differ. CSV and PNG files are for review only.
 
 The locally bundled title font is a subset of [Ma Shan Zheng](https://github.com/googlefonts/mashanzheng), licensed under [SIL OFL 1.1](public/Ma-Shan-Zheng-OFL.txt).
 

@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb'
+import { legacyUpdatedAt, nextUpdatedAt, type LiveFiring, type SyncFiring, type Tombstone } from './syncData'
 import { ignitionEntry, sameEntry, type Entry, type Firing } from './firing'
 import { appendForecastSnapshot, type ForecastSnapshot } from './forecastVerification'
 import {
@@ -7,7 +8,7 @@ import {
 } from './reminders'
 
 interface KilnDB extends DBSchema {
-  firings: { key: string; value: Firing }
+  firings: { key: string; value: Firing | Tombstone }
 }
 
 function connect() {
@@ -48,7 +49,11 @@ export function newId() {
 }
 
 export function loadFirings() {
-  return transaction(readFirings)
+  return transaction(async store => liveFirings(await readRows(store)))
+}
+
+function liveFirings(rows: SyncFiring[]) {
+  return rows.filter(row => !row.deleted)
 }
 
 export function storeForecastSnapshot(id: string, snapshot: ForecastSnapshot) {
@@ -70,40 +75,78 @@ export function restoreFirings(firings: Firing[]) {
       await store.add(firing)
       added++
     }
-    return { added, all: await readFirings(store) }
+    return { added, all: liveFirings(await readRows(store)) }
   })
 }
 
-async function readFirings(store: FiringStore) {
-  const firings = await store.getAll()
-  for (const firing of firings) {
+async function readRows(store: FiringStore): Promise<SyncFiring[]> {
+  const rows: SyncFiring[] = []
+  for (const firing of await store.getAll()) {
+    if (firing.deleted) {
+      rows.push(firing)
+      continue
+    }
     firing.entries.sort((a, b) => a.at - b.at)
-    // Assign stable IDs once, even for identical events recorded in the same millisecond.
-    if (!firing.entries.some(entry => !entry.id)) continue
+    // Keep old records and their generated entry IDs stable across sync attempts.
+    const needsUpdate = firing.updatedAt === undefined || firing.entries.some(entry => !entry.id)
     for (const entry of firing.entries) entry.id ||= newId()
-    await store.put(firing)
+    const row = { ...firing, updatedAt: firing.updatedAt ?? legacyUpdatedAt(firing) }
+    if (needsUpdate) await store.put(row)
+    rows.push(row)
   }
-  return firings
+  return rows
+}
+
+export function loadSyncRows() {
+  return transaction(readRows)
+}
+
+export function applySyncRows(incoming: SyncFiring[]) {
+  return transaction(async store => {
+    const rows = new Map((await readRows(store)).map(row => [row.id, row]))
+    for (const row of incoming) {
+      const local = rows.get(row.id)
+      // Compare with the current store, including writes made during the request.
+      if (local && ((local.deleted && !row.deleted) ||
+        (!!local.deleted === !!row.deleted && local.updatedAt > row.updatedAt))) continue
+      if (!row.deleted) row.entries.sort((a, b) => a.at - b.at)
+      if (local && JSON.stringify(local) === JSON.stringify(row)) continue
+      rows.set(row.id, row)
+      await store.put(row)
+    }
+    return liveFirings([...rows.values()])
+  })
 }
 
 export async function createFiring(name: string, date: string) {
   const started = Date.now()
   const id = newId()
-  const firing: Firing = { id, name, date, started, entries: [] }
+  const firing: LiveFiring = { id, name, date, started, updatedAt: started, entries: [] }
   await (await database()).add('firings', firing)
   return firing
 }
 
-export async function removeFiring(id: string) {
-  await (await database()).delete('firings', id)
+export async function removeFiring(id: string, keepTombstone: boolean) {
+  if (!keepTombstone) {
+    await (await database()).delete('firings', id)
+    return
+  }
+  await transaction(async store => {
+    const firing = await store.get(id)
+    if (!firing || firing.deleted) return
+    const updatedAt = nextUpdatedAt(firing)
+    await store.put({ id, updatedAt, deleted: true })
+  })
 }
 
 function writeEntries(id: string, change: (firing: Firing) => void) {
   // Read the latest firing and apply just this change in one transaction.
   return transaction(async store => {
     const firing = await store.get(id)
-    if (!firing) throw new Error('这次烧制已删除，请刷新页面。')
+    if (!firing || firing.deleted) throw new Error('这次烧制已删除，请刷新页面。')
+    const updatedAt = nextUpdatedAt(firing)
     change(firing)
+    firing.updatedAt = updatedAt
     firing.entries.sort((a, b) => a.at - b.at)
     await store.put(firing)
     return firing

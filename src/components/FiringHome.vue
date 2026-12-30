@@ -5,7 +5,7 @@ import { localDate, peak, type Firing } from '../lib/firing'
 import BackupActions from './BackupActions.vue'
 import KilnArt from './KilnArt.vue'
 
-defineProps<{ firings: Firing[]; busy: boolean; message?: string; backupMessage?: string }>()
+defineProps<{ firings: Firing[]; busy: boolean; message?: string; backupMessage?: string; cloudEnabled?: boolean }>()
 defineEmits<{ start: [name: string, date: string]; discard: [firing: Firing]; restore: [firings: Firing[]] }>()
 const name = ref('')
 const nameInput = ref<HTMLInputElement>()
@@ -60,7 +60,8 @@ onMounted(() => {
           @click="$emit('discard', firing)"><Trash2 :size="20" /></button>
       </article>
     </section>
-    <footer><Database :size="15" /> 数据仅保存在此浏览器，请定期导出。</footer>
+    <slot name="settings" />
+    <footer><Database :size="15" /> {{ cloudEnabled ? '记录先保存到本机，请定期导出备份。' : '数据仅保存在此浏览器，请定期导出。' }}</footer>
   </main>
 </template>
 

@@ -10,11 +10,13 @@ import Recorder from './components/Recorder.vue'
 import CurvePanel from './components/CurvePanel.vue'
 import ForecastVerification from './components/ForecastVerification.vue'
 import Timeline from './components/Timeline.vue'
+import SyncSettings from './components/SyncSettings.vue'
 
 const {
   active, recording, status, saving, firings, message, error, reminders, stoke, missedWood,
-  dismissReminders, dismissMissedWood, backfillMissedWood, start, record, insert, revise, restore, discard, saveForecast,
+  dismissReminders, dismissMissedWood, backfillMissedWood, start, record, insert, revise, restore, discard, saveForecast, sync,
 } = useLog()
+const { token, enabled, busy: syncBusy, state: syncState, notice: syncNotice, setToken, syncNow } = sync
 const others = computed(() => firings.value.filter(f => f.id !== active.value?.id))
 const { local: localForecast, ai, aiState, aiUpdatedAt, aiError, now } = useForecast(active, others, recording, saveForecast)
 const chartForecast = computed(() => {
@@ -56,7 +58,13 @@ const chartForecast = computed(() => {
       无法打开本机数据库，请允许浏览器存储数据后刷新页面。
     </main>
     <FiringHome v-else-if="!active" :firings="firings" :busy="saving > 0" :message="message.home"
-      :backup-message="message.backup" @start="start" @discard="discard" @restore="restore" />
+      :backup-message="message.backup" :cloud-enabled="enabled"
+      @start="start" @discard="discard" @restore="restore">
+      <template #settings>
+        <SyncSettings :token="token" :enabled="enabled" :busy="syncBusy" :state="syncState"
+          :notice="syncNotice" @save="setToken" @sync="syncNow" />
+      </template>
+    </FiringHome>
     <main v-else :key="active.id">
       <div class="session-heading">
         <a href="#home" class="icon-button" aria-label="返回首页"><ArrowLeft /></a>
@@ -67,6 +75,7 @@ const chartForecast = computed(() => {
         <a v-if="recording" class="quiet" :href="'#view/' + active.id">查看记录</a>
         <a v-else class="primary" :href="'#record/' + active.id"><PencilLine :size="18" />继续记录</a>
       </div>
+      <small v-if="syncState" role="status">{{ syncState }}</small>
       <div :class="{ workspace: recording }">
         <Recorder v-if="recording" :firing="active" :busy="saving > 0" :message="message.recorder"
           :fan-message="message.fan" :local-forecast="localForecast" :ai="ai"
