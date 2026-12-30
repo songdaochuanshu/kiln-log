@@ -1,18 +1,26 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
-import { PencilLine } from 'lucide-vue-next'
-import { clock, describe, localDate, type Entry, type Firing } from '../lib/firing'
+import { PencilLine, Plus } from 'lucide-vue-next'
+import { clock, describe, localDate, type Action, type Entry, type Firing } from '../lib/firing'
 import FiringGlyph from './FiringGlyph.vue'
 import EntryEditor from './EntryEditor.vue'
 
 const props = defineProps<{ firing: Firing; recordedId?: string; recording: boolean; busy: boolean; error: string; message?: string }>()
-const emit = defineEmits<{ revise: [original: Entry, replacement: Entry | null, onSaved: () => void] }>()
+const emit = defineEmits<{
+  revise: [original: Entry, replacement: Entry | null, onSaved: () => void]
+  insert: [action: Action, at: number, onSaved: () => void]
+}>()
 const editing = shallowRef<Entry>()
+const backfilling = ref(false)
 const count = ref(30)
 const recent = computed(() => props.firing.entries.slice(-count.value).reverse())
 
 function save(replacement: Entry | null) {
   if (editing.value) emit('revise', editing.value, replacement, () => { editing.value = undefined })
+}
+
+function insert(action: Action, at: number) {
+  emit('insert', action, at, () => { backfilling.value = false })
 }
 </script>
 
@@ -21,6 +29,9 @@ function save(replacement: Entry | null) {
     <div class="row">
       <h2>烧制记录</h2>
       <small role="status">{{ message }}</small>
+      <button class="backfill" :disabled="busy" @click="backfilling = true">
+        <Plus :size="17" />补记一笔
+      </button>
     </div>
     <div v-if="!recent.length" class="empty">
       <template v-if="recording">记下窑温或点「添柴」，时间会自动填好。点一笔记录就能修改。</template>
@@ -44,6 +55,8 @@ function save(replacement: Entry | null) {
     <button v-if="recent.length < firing.entries.length" @click="count += 30">加载更早记录</button>
     <EntryEditor v-if="editing" :entry="editing" :firing-date="firing.date" :busy="busy" :error="error"
       @save="save" @close="editing = undefined" />
+    <EntryEditor v-if="backfilling" :firing-date="firing.date" :busy="busy" :error="error"
+      @insert="insert" @close="backfilling = false" />
   </section>
 </template>
 

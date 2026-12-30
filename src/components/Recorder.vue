@@ -3,9 +3,15 @@ import { computed, ref } from 'vue'
 import FiringGlyph from './FiringGlyph.vue'
 import TemperaturePad from './TemperaturePad.vue'
 import FanPanel from './FanPanel.vue'
+import ForecastPanel from './ForecastPanel.vue'
 import { describe, latest, legacyFan, type Action, type Firing } from '../lib/firing'
+import type { Forecast } from '../lib/forecast'
+import type { AiForecast, AiState } from '../useForecast'
 
-const props = defineProps<{ firing: Firing; busy: boolean; message?: string; fanMessage?: string }>()
+const props = defineProps<{
+  firing: Firing; busy: boolean; message?: string; fanMessage?: string
+  localForecast?: Forecast; ai?: AiForecast; aiState: AiState; aiUpdatedAt?: number
+}>()
 const emit = defineEmits<{ record: [action: Action, reset?: () => void] }>()
 const fan = computed(() => latest(props.firing, 'fan'))
 const currentVoltage = computed(() => fan.value && !legacyFan(fan.value) ? fan.value.value : undefined)
@@ -46,6 +52,7 @@ function recordVoltage(value: number) {
       </button>
     </div>
     <small class="feedback" role="status"><span v-if="message" :key="message">{{ message }}</span></small>
+    <ForecastPanel :local="localForecast" :ai="ai" :ai-state="aiState" :ai-updated-at="aiUpdatedAt" />
     <div class="row">
       <h2><FiringGlyph kind="fan" /> 风机电压</h2>
       <small>{{ fan ? describe(fan) : '未设置' }}</small>

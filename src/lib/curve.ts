@@ -2,7 +2,13 @@ import { elapsed, lastUpdate, peak, type Entry, type Firing } from './firing'
 
 export const colors = {
   temperature: '#ff9757', fan: '#94d9c7', wood: '#ffd27f', damper: '#f7f1e5',
-  compare: '#a3beb8', muted: '#ccc3b2', background: '#242421',
+  compare: '#a3beb8', muted: '#ccc3b2', background: '#242421', forecast: '#c4a6e8',
+}
+
+export interface ChartForecast {
+  anchorAt: number
+  current: number
+  points: { at: number; low: number; high: number; value: number }[]
 }
 
 type Context = CanvasRenderingContext2D
@@ -38,15 +44,21 @@ export function marker(ctx: Context, kind: Operation, x: number, y: number, radi
   ctx.restore()
 }
 
-export function drawCurve(ctx: Context, width: number, height: number, firing: Firing, other?: Firing) {
+export function drawCurve(
+  ctx: Context, width: number, height: number, firing: Firing, other?: Firing,
+  forecast?: ChartForecast,
+) {
   const points = readings(firing)
   const reference = other ? readings(other) : []
-  const maximum = Math.max(peak(firing) ?? 0, other ? peak(other) ?? 0 : 0)
+  const forecastEnd = forecast?.points.at(-1)?.at
+  const maximum = Math.max(peak(firing) ?? 0, other ? peak(other) ?? 0 : 0,
+    forecast ? Math.max(...forecast.points.map(p => p.high)) : 0)
   const top = maximum === 0 ? 1200 : Math.ceil(maximum / 200) * 200
   const start = curveStart(firing)
   const otherStart = other ? curveStart(other) : 0
   const duration = Math.max(4000, lastUpdate(firing) - start,
-    other ? lastUpdate(other) - otherStart : 0)
+    other ? lastUpdate(other) - otherStart : 0,
+    forecastEnd ? forecastEnd - start : 0)
   const seconds = duration < 3600000
   const unit = seconds ? 1000 : 60000
   const intervals = width < 360 ? 3 : 4
@@ -111,6 +123,29 @@ export function drawCurve(ctx: Context, width: number, height: number, firing: F
 
   if (other) trace(reference, otherStart, true)
   trace(points, start, false)
+
+  // Forecast: interval band plus a dashed centre line from the anchor.
+  if (forecast && forecast.points.length && points.length) {
+    ctx.save()
+    const anchorX = x(forecast.anchorAt - start)
+    ctx.beginPath()
+    ctx.moveTo(anchorX, y(forecast.current))
+    for (const p of forecast.points) ctx.lineTo(x(p.at - start), y(p.high))
+    for (const p of [...forecast.points].reverse()) ctx.lineTo(x(p.at - start), y(p.low))
+    ctx.closePath()
+    ctx.fillStyle = colors.forecast
+    ctx.globalAlpha = .16
+    ctx.fill()
+    ctx.globalAlpha = 1
+    ctx.strokeStyle = colors.forecast
+    ctx.lineWidth = 2
+    ctx.setLineDash([5, 5])
+    ctx.beginPath()
+    ctx.moveTo(anchorX, y(forecast.current))
+    for (const p of forecast.points) ctx.lineTo(x(p.at - start), y(p.value))
+    ctx.stroke()
+    ctx.restore()
+  }
 
   const last = points.at(-1)
   const tip = last && { id: last.id, x: x(last.at - start), y: y(last.value) }

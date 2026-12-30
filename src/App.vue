@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { ArrowLeft, Database, History, PencilLine, X } from 'lucide-vue-next'
 import { useLog } from './useLog'
+import { useForecast } from './useForecast'
 import KilnMark from './components/KilnMark.vue'
 import OfflineStatus from './components/OfflineStatus.vue'
 import FiringHome from './components/FiringHome.vue'
@@ -9,8 +10,20 @@ import Recorder from './components/Recorder.vue'
 import CurvePanel from './components/CurvePanel.vue'
 import Timeline from './components/Timeline.vue'
 
-const { active, recording, status, saving, firings, message, error, start, record, revise, restore, discard } = useLog()
+const { active, recording, status, saving, firings, message, error, start, record, insert, revise, restore, discard } = useLog()
 const others = computed(() => firings.value.filter(f => f.id !== active.value?.id))
+const { local: localForecast, ai, aiState, aiUpdatedAt } = useForecast(active, others, recording)
+const chartForecast = computed(() => {
+  const local = localForecast.value
+  if (!local || local.status !== 'ready') return undefined
+  const points = ai.value && aiState.value === 'ready'
+    ? ai.value.points.map(p => ({
+        at: local.anchorAt + p.minutes * 60000, low: p.low, high: p.high,
+        value: Math.round((p.low + p.high) / 2),
+      }))
+    : local.points.map(p => ({ at: p.at, low: p.low, high: p.high, value: p.value }))
+  return { anchorAt: local.anchorAt, current: local.current ?? 0, points }
+})
 </script>
 
 <template>
@@ -47,12 +60,15 @@ const others = computed(() => firings.value.filter(f => f.id !== active.value?.i
       </div>
       <div :class="{ workspace: recording }">
         <Recorder v-if="recording" :firing="active" :busy="saving > 0" :message="message.recorder"
-          :fan-message="message.fan" @record="record" />
+          :fan-message="message.fan" :local-forecast="localForecast" :ai="ai"
+          :ai-state="aiState" :ai-updated-at="aiUpdatedAt" @record="record" />
         <div class="review">
           <CurvePanel :recorded-id="message.entryId" :firing="active" :others="others"
+            :forecast="chartForecast"
             :busy="saving > 0" @error="error = $event" />
           <Timeline :recorded-id="message.entryId" :firing="active" :recording="recording"
-            :busy="saving > 0" :error="error" :message="message.timeline" @revise="revise" />
+            :busy="saving > 0" :error="error" :message="message.timeline"
+            @revise="revise" @insert="insert" />
         </div>
       </div>
     </main>

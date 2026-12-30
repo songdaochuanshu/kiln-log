@@ -1,0 +1,269 @@
+import { legacyFan, type Entry, type Firing } from './firing'
+
+// On-device forecast model. It recomputes from the firing record itself, so
+// every new entry (temperature, wood, fan voltage, damper) updates the
+// prediction immediately and it keeps working offline at the kiln.
+//
+// The centre line is the recent temperature trend (recency-weighted), blended
+// with the median ramp rate of past firings at a similar temperature when
+// those exist. Operations logged after the last reading bend the line with
+// the kiln's known behaviour: adding wood dips first and recovers, a fan
+// voltage change pushes the ramp after a lag. The damper's direction depends
+// on the stage, so it only widens the interval. Intervals grow with horizon,
+// data gaps and recent operations instead of pretending to be exact.
+
+export interface ForecastPoint {
+  minutes: number
+  at: number
+  value: number
+  low: number
+  high: number
+}
+
+export interface ForecastTarget {
+  value: number
+  reached: boolean
+  /** Minutes from the anchor until the centre line reaches the target. */
+  minutes: number | null
+}
+
+export interface Forecast {
+  status: 'ready' | 'need-temperature' | 'need-second-reading'
+  anchorAt: number
+  lastReadingAt?: number
+  lastReadingValue?: number
+  /** Estimated temperature at the anchor time. */
+  current?: number
+  /** Centre-line ramp rate, °C per 10 minutes. */
+  ratePer10?: number
+  points: ForecastPoint[]
+  targets: ForecastTarget[]
+  unsettled: boolean
+  unsettledReason?: string
+  confidence: '高' | '中' | '低'
+  readingsUsed: number
+  historySegments: number
+  /** Minutes between the last reading and the anchor. */
+  gapMinutes: number
+  /** True when the record is old and the forecast is anchored at its end. */
+  stale: boolean
+}
+
+type Reading = Extract<Entry, { kind: 'temperature' }>
+
+const MINUTE = 60000
+const TARGETS = [1220, 1240]
+const HORIZONS = [10, 15, 30]
+
+function clamp(value: number, low: number, high: number) {
+  return Math.min(high, Math.max(low, value))
+}
+
+function median(values: number[]) {
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
+function readingsOf(firing: Firing): Reading[] {
+  return firing.entries
+    .filter((e): e is Reading => e.kind === 'temperature')
+    .sort((a, b) => a.at - b.at)
+}
+
+/** Recency-weighted ramp rate (°C/min) and residual spread of recent readings. */
+function recentTrend(readings: Reading[], last: Reading) {
+  const window = readings
+    .filter(r => last.at - r.at <= 120 * MINUTE)
+    .slice(-8)
+  if (window.length < 2) return { slope: undefined, spread: 12, used: window.length, span: 0 }
+  const xs = window.map(r => (r.at - last.at) / MINUTE)
+  const ys = window.map(r => r.value)
+  const weights = xs.map(x => Math.exp(x / 25))
+  const weightSum = weights.reduce((a, b) => a + b, 0)
+  const meanX = xs.reduce((sum, x, i) => sum + x * weights[i], 0) / weightSum
+  const meanY = ys.reduce((sum, y, i) => sum + y * weights[i], 0) / weightSum
+  let numerator = 0
+  let denominator = 0
+  for (let i = 0; i < window.length; i++) {
+    numerator += weights[i] * (xs[i] - meanX) * (ys[i] - meanY)
+    denominator += weights[i] * (xs[i] - meanX) ** 2
+  }
+  const span = -xs[0]
+  if (!denominator || span < 1) return { slope: undefined, spread: 12, used: window.length, span }
+  // Two readings a minute apart make a noisy slope; shrink it toward flat.
+  const slope = clamp(numerator / denominator, -6, 6) * (span / (span + 6))
+  const residuals = window.map((r, i) => ys[i] - (last.value + slope * xs[i]))
+  const spread = Math.sqrt(
+    residuals.reduce((sum, r, i) => sum + weights[i] * r * r, 0) / weightSum,
+  )
+  return { slope, spread, used: window.length, span }
+}
+
+/** Median ramp rate of past firings while they were near this temperature. */
+function historySlope(others: Firing[], temperature: number) {
+  const slopes: number[] = []
+  for (const firing of others) {
+    const readings = readingsOf(firing)
+    for (let i = 1; i < readings.length; i++) {
+      const minutes = (readings[i].at - readings[i - 1].at) / MINUTE
+      const midpoint = (readings[i].value + readings[i - 1].value) / 2
+      if (minutes < 5 || minutes > 45) continue
+      if (Math.abs(midpoint - temperature) > 100) continue
+      slopes.push(clamp((readings[i].value - readings[i - 1].value) / minutes, -4, 5))
+    }
+  }
+  return { slope: slopes.length >= 3 ? median(slopes) : undefined, segments: slopes.length }
+}
+
+interface OperationEffect {
+  /** Temperature offset t minutes after the operation was logged. */
+  offset: (t: number) => number
+  at: number
+  kind: 'wood' | 'fan' | 'damper'
+}
+
+/** Effects of operations logged after the last reading; earlier ones are
+ * already inside the measured trend. */
+function operationEffects(firing: Firing, last: Reading, anchorAt: number) {
+  const effects: OperationEffect[] = []
+  let previousVoltage: number | undefined
+  for (const entry of firing.entries) {
+    if (entry.at > anchorAt) continue
+    if (entry.kind === 'fan' && !legacyFan(entry)) {
+      const before = previousVoltage
+      previousVoltage = entry.value
+      if (entry.at <= last.at) continue
+      const delta = entry.value - (before ?? 0)
+      const push = clamp(delta * 0.01, -1.2, 1.2)
+      effects.push({
+        at: entry.at,
+        kind: 'fan',
+        // The fan pushes the ramp after a lag of a few minutes.
+        offset: t => (t <= 0 ? 0 : push * (t - 6 * (1 - Math.exp(-t / 6)))),
+      })
+    } else if (entry.kind === 'wood' && entry.at > last.at) {
+      effects.push({
+        at: entry.at,
+        kind: 'wood',
+        // Opening the port to add wood drops the temperature first, then it
+        // recovers back to the trend over roughly half an hour.
+        offset: t => (t <= 0 ? 0 : -15 * (t / 7) * Math.exp(1 - t / 7)),
+      })
+    } else if (entry.kind === 'damper' && entry.at > last.at) {
+      effects.push({ at: entry.at, kind: 'damper', offset: () => 0 })
+    }
+  }
+  return effects
+}
+
+const unsettledLabels = { wood: '刚添柴', fan: '刚调风机', damper: '刚动闸板' } as const
+
+export function forecast(firing: Firing, others: Firing[], now = Date.now()): Forecast {
+  const readings = readingsOf(firing)
+  const last = readings.at(-1)
+  const lastEntryAt = firing.entries.at(-1)?.at ?? firing.started
+  if (!last) {
+    return {
+      status: 'need-temperature', anchorAt: now, points: [], targets: [],
+      unsettled: false, confidence: '低', readingsUsed: 0, historySegments: 0,
+      gapMinutes: 0, stale: false,
+    }
+  }
+
+  // A live record anchors at now. An old record anchors at its last reading,
+  // so reviewing a past firing shows the forecast as it stood then.
+  const stale = now - last.at > 60 * MINUTE && now - lastEntryAt > 60 * MINUTE
+  const anchorAt = stale ? last.at : now
+  const gapMinutes = Math.max(0, (anchorAt - last.at) / MINUTE)
+
+  const trend = recentTrend(readings, last)
+  const history = historySlope(others, last.value)
+  let slope: number | undefined
+  if (trend.slope !== undefined && history.slope !== undefined) {
+    const historyWeight = trend.used >= 5 ? 0.2 : trend.used >= 3 ? 0.35 : 0.45
+    slope = trend.slope * (1 - historyWeight) + history.slope * historyWeight
+  } else {
+    slope = trend.slope ?? history.slope
+  }
+  if (slope === undefined) {
+    return {
+      status: 'need-second-reading', anchorAt, lastReadingAt: last.at,
+      lastReadingValue: last.value, current: last.value, points: [], targets: [],
+      unsettled: false, confidence: '低', readingsUsed: trend.used,
+      historySegments: history.segments, gapMinutes, stale,
+    }
+  }
+
+  const effects = operationEffects(firing, last, anchorAt)
+  const recentOperation = firing.entries
+    .filter(e => e.kind !== 'temperature' && e.at <= anchorAt && anchorAt - e.at <= 15 * MINUTE)
+    .at(-1)
+  const unsettled = recentOperation !== undefined || effects.length > 0
+  const unsettledReason = recentOperation && recentOperation.kind !== 'temperature'
+    ? unsettledLabels[recentOperation.kind]
+    : effects.length ? unsettledLabels[effects.at(-1)!.kind] : undefined
+
+  // Extrapolating a long gap is guesswork; cap the centre line and let the
+  // interval say so.
+  const effectiveGap = Math.min(gapMinutes, 45)
+  const centreAt = (minutes: number) => {
+    const fromReading = effectiveGap + minutes
+    const offset = effects.reduce(
+      (sum, effect) => sum + effect.offset((anchorAt - effect.at) / MINUTE + minutes), 0,
+    )
+    return clamp(last.value + slope * fromReading + offset, 0, 2000)
+  }
+
+  const baseHalf = 5 + Math.min(18, trend.spread)
+    + (trend.used <= 2 ? 8 : trend.used === 3 ? 4 : trend.used >= 6 ? -2 : 0)
+    + (trend.slope === undefined ? 12 : 0)
+  const gapPenalty = Math.min(30, gapMinutes * 0.6)
+  const eventPenalty = (unsettled ? 10 : 0)
+    + (effects.some(e => e.kind === 'damper') ? 4 : 0)
+  const halfWidth = (minutes: number) =>
+    Math.max(8, Math.round((baseHalf + gapPenalty + eventPenalty + 0.4 * minutes) / 5) * 5)
+
+  const points = HORIZONS.map(minutes => {
+    const value = centreAt(minutes)
+    const half = halfWidth(minutes)
+    return {
+      minutes,
+      at: anchorAt + minutes * MINUTE,
+      value: Math.round(value),
+      low: Math.round(Math.max(0, value - half)),
+      high: Math.round(Math.min(2000, value + half)),
+    }
+  })
+
+  const current = centreAt(0)
+  const targets = TARGETS.map(value => {
+    if (current >= value) return { value, reached: true, minutes: 0 }
+    let minutes: number | null = null
+    for (let m = 1; m <= 240; m++) {
+      if (centreAt(m) >= value) { minutes = m; break }
+    }
+    return { value, reached: false, minutes }
+  })
+
+  const half30 = halfWidth(30)
+  const confidence = gapMinutes > 30 || half30 > 45 ? '低' : half30 > 28 ? '中' : '高'
+
+  return {
+    status: 'ready',
+    anchorAt,
+    lastReadingAt: last.at,
+    lastReadingValue: last.value,
+    current: Math.round(current),
+    ratePer10: Math.round(slope * 100) / 10,
+    points,
+    targets,
+    unsettled,
+    unsettledReason,
+    confidence,
+    readingsUsed: trend.used,
+    historySegments: history.slope !== undefined ? history.segments : 0,
+    gapMinutes: Math.round(gapMinutes),
+    stale,
+  }
+}
