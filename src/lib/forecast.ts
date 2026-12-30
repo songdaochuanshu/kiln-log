@@ -275,11 +275,16 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
   const decayedRise = (minutes: number) => {
     if (slope <= 0) return slope * 30 * (1 - Math.exp(-minutes / 30))
     let area = 0
+    let cooling = 0
     const steps = Math.max(1, Math.round(minutes))
     for (let i = 0; i < steps; i++) {
-      area += burnFactor(woodAge + (i + 0.5) * minutes / steps) * minutes / steps
+      const age = woodAge + (i + 0.5) * minutes / steps
+      area += burnFactor(age) * minutes / steps
+      // Charge spent: the kiln loses heat and the temperature falls,
+      // faster the longer it goes without wood.
+      cooling += Math.min(2, Math.max(0, age - 32) * 0.05) * minutes / steps
     }
-    return slope / nowFactor * area
+    return slope / nowFactor * area - cooling
   }
   // Auto-calibration: every recorded temperature is compared with what was
   // predicted for that moment (tapped or not); the recent average error
