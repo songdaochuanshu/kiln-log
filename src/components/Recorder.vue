@@ -57,6 +57,7 @@ function recordVoltage(value: number) {
   <section class="recorder" aria-label="窑边记录">
     <LastWood :last-wood="lastWood" :cycles="cycles" />
     <TemperaturePad :busy="busy" :last="latest(firing, 'temperature')?.value"
+      :predicted="localForecast?.status === 'ready' && !localForecast.stale ? Math.round(localForecast.current) : undefined"
       @submit="(value, reset) => $emit('record', { kind: 'temperature', value }, reset)" />
     <FiringReminders :firing="firing" :forecast="localForecast" :reminders="reminders" :stoke="stoke"
       :missed-wood="missedWood" :busy="busy" :wood-prediction="cycles.prediction" @dismiss="emit('dismissReminders')"

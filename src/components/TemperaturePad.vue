@@ -4,7 +4,7 @@ import { Check, Delete, Keyboard } from 'lucide-vue-next'
 import RollingDigits from './RollingDigits.vue'
 import FiringGlyph from './FiringGlyph.vue'
 
-const props = defineProps<{ last?: number; busy: boolean }>()
+const props = defineProps<{ last?: number; busy: boolean; predicted?: number }>()
 const emit = defineEmits<{ submit: [value: number, reset: () => void] }>()
 const digits = ref('')
 const expanded = ref(false)
@@ -38,10 +38,16 @@ function submit() {
   <form @submit.prevent="submit">
     <div class="row">
       <h2><FiringGlyph kind="temperature" /> 窑温</h2>
-      <small v-if="last === undefined">点读数输入，或选常用温度</small>
-      <button v-else type="button" class="reuse" :aria-label="'沿用上次 ' + last + ' 摄氏度'" @click="digits = String(last)">
-        沿用上次 <RollingDigits :digits="String(last)" /> °C
-      </button>
+      <small v-if="last === undefined && predicted === undefined">点读数输入，或选常用温度</small>
+      <span class="row-actions">
+        <button v-if="predicted !== undefined" type="button" class="reuse predicted"
+          :aria-label="'使用预测温度 ' + predicted + ' 摄氏度'" @click="digits = String(predicted)">
+          预测 <RollingDigits :digits="String(predicted)" /> °C · 点用
+        </button>
+        <button v-if="last !== undefined" type="button" class="reuse" :aria-label="'沿用上次 ' + last + ' 摄氏度'" @click="digits = String(last)">
+          沿用上次 <RollingDigits :digits="String(last)" /> °C
+        </button>
+      </span>
     </div>
     <div class="display">
       <div class="reading" :class="{ rolling: digits && !invalid }">
@@ -116,4 +122,9 @@ form { display: grid; gap: 10px; }
 .presets button { color: #77351e; background: var(--clay); border-color: #ceab8d; font-size: 17px; }
 .primary { min-height: 60px; font-size: 20px; }
 p { color: var(--ember); margin: 0; }
+</style>
+
+<style scoped>
+.row-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.reuse.predicted{background:#e7f0ec;color:#20584c}
 </style>

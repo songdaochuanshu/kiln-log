@@ -28,6 +28,7 @@ interface ForecastInput {
     current: number
     ratePer10: number
     points: { minutes: number; low: number; high: number }[]
+    bias?: number
     unsettledReason?: string
   }
 }
@@ -100,6 +101,7 @@ function parseInput(raw: unknown): ForecastInput | undefined {
       || !Array.isArray(local.points) || local.points.length !== HORIZONS.length
       || !local.points.every((p, i) => p && p.minutes === HORIZONS[i]
         && integerInRange(p.low, 2000) && integerInRange(p.high, 2000) && p.low <= p.high)
+      || (local.bias !== undefined && !inRange(local.bias, -100, 100))
       || (local.unsettledReason !== undefined && !['刚添柴', '刚调风机', '刚动闸板', '刚关窑门', '窑门刚留缝'].includes(local.unsettledReason))) return
   }
 
@@ -155,6 +157,7 @@ function buildPrompt(input: ForecastInput) {
     ? `\n本机统计模型参考（趋势外推）：基准时刻约 ${local.current}°C，近期升温趋势约 ${local.ratePer10}°C/10分钟，`
       + local.points.map(p => `${p.minutes}分钟后 ${p.low}–${p.high}°C`).join('，')
       + (local.unsettledReason ? `。注意：${local.unsettledReason}，趋势未稳。` : '。')
+      + (local.bias ? `\n校准反馈：本场此前预测平均偏差 ${local.bias > 0 ? '+' : ''}${Math.round(local.bias)}°C（正=实际比预测高，预测偏低），请据此修正本次区间。` : '')
     : ''
   return `你是一位柴烧汝瓷的老窑工，正在帮窑边的人预测窑温。
 

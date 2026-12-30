@@ -1,7 +1,7 @@
 import { computed, onUnmounted, ref, watch, type ComputedRef } from 'vue'
 import { forecast, type Forecast } from './lib/forecast'
 import { ignitionEntry, legacyFan, type Entry, type Firing } from './lib/firing'
-import { forecastSnapshot, validForecastRanges, type ForecastSnapshot } from './lib/forecastVerification'
+import { forecastSnapshot, validForecastRanges, verifyForecasts, type ForecastSnapshot } from './lib/forecastVerification'
 
 interface AiResult {
   points: { minutes: number; low: number; high: number }[]
@@ -103,6 +103,7 @@ export function useForecast(
             ratePer10: base.ratePer10,
             points: base.points.map(({ minutes, low, high }) => ({ minutes, low, high })),
             unsettledReason: base.unsettledReason,
+            bias: (() => { const v = verifyForecasts(firing.forecastSnapshots ?? [], firing.entries, Date.now()); return v.count >= 2 ? Math.round(v.averageError) : undefined })(),
           } : undefined,
         }),
       })
