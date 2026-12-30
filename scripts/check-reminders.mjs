@@ -42,7 +42,7 @@ test('reminded nodes survive a backup round trip and never reappear on another c
   assert.deepEqual(temperatureReminders(restored, reading(0, 876), 'live'), [])
 })
 
-test('recorded actions suppress just their part of a node, using actual voltages and past entries', () => {
+test('every node prompts even if the action was already recorded', () => {
   const operated = firing([
     reading(12, 490),
     entry(10, { kind: 'door', value: '关闭' }),
@@ -50,10 +50,8 @@ test('recorded actions suppress just their part of a node, using actual voltages
     entry(8, { kind: 'damper', value: '关' }),
     entry(7, { kind: 'fan', mode: 'voltage', value: 130 }),
   ])
-  assert.deepEqual(temperatureReminders(operated, reading(0, 1000), 'live'),
-    [{ temperature: 1000, actions: ['风机推到 200V'] }])
-  operated.entries.push(entry(1, { kind: 'fan', mode: 'voltage', value: 200 }))
-  assert.deepEqual(temperatureReminders(operated, reading(0, 1000), 'live'), [])
+  assert.deepEqual(temperatureReminders(operated, reading(0, 1000), 'live').map(node => node.temperature),
+    [500, 650, 670, 876, 1000])
 
   const noVoltage = firing([
     reading(12, 640),
@@ -64,7 +62,7 @@ test('recorded actions suppress just their part of a node, using actual voltages
 
   const damperAlreadyOpen = firing([reading(12, 1230), entry(5, { kind: 'damper', value: '开' })])
   assert.deepEqual(temperatureReminders(damperAlreadyOpen, reading(0, 1240), 'live')[0].actions,
-    ['驻火', '停火以火照为准'])
+    ['驻火', '打开闸板', '停火以火照为准'])
 })
 
 test('the preview picks the next applicable node and uses only a positive local rate for ETA', () => {
@@ -77,7 +75,7 @@ test('the preview picks the next applicable node and uses only a positive local 
   assert.equal(nextTemperatureNode(log, { ...estimate, current: 890 }).minutes, 0)
   log.entries.push(entry(2, { kind: 'damper', value: '关' }))
   assert.deepEqual(nextTemperatureNode(log, estimate),
-    { temperature: 1000, actions: ['风机推到 200V'], minutes: 87 })
+    { temperature: 876, actions: ['再合闸板（第二次）'], minutes: 25 })
   assert.equal(nextTemperatureNode(firing([reading(5, 1240)]), estimate), undefined)
 })
 

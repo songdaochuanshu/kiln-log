@@ -113,15 +113,15 @@ const fanReached = (voltage: number) => (entries: Entry[]) =>
   entries.some(entry => entry.kind === 'fan' && !legacyFan(entry) && entry.value >= voltage)
 
 const TEMPERATURE_NODES: readonly TemperatureNode[] = [
-  { temperature: 500, actions: [{ text: '关窑门（留缝排湿后）', done: doorClosed }] },
-  { temperature: 650, actions: [{ text: '架风机，开到 120V', done: fanReached(120) }] },
-  { temperature: 670, actions: [{ text: '合闸板（第一次）', done: damperClosed }] },
-  { temperature: 876, actions: [{ text: '再合闸板（第二次）', done: damperClosed }] },
+  { temperature: 500, actions: [{ text: '关窑门（留缝排湿后）' }] },
+  { temperature: 650, actions: [{ text: '架风机，开到 120V' }] },
+  { temperature: 670, actions: [{ text: '合闸板（第一次）' }] },
+  { temperature: 876, actions: [{ text: '再合闸板（第二次）' }] },
   {
     temperature: 1000,
     actions: [
-      { text: '再合闸板（第三次）', done: damperClosed },
-      { text: '风机推到 200V', done: fanReached(200) },
+      { text: '再合闸板（第三次）' },
+      { text: '风机推到 200V' },
     ],
   },
   { temperature: 1220, actions: [{ text: '釉开始成熟，勤看火照' }] },
@@ -129,7 +129,7 @@ const TEMPERATURE_NODES: readonly TemperatureNode[] = [
     temperature: 1240,
     actions: [
       { text: '驻火' },
-      { text: '打开闸板', done: damperOpen },
+      { text: '打开闸板' },
       { text: '停火以火照为准' },
     ],
   },
@@ -150,9 +150,17 @@ function pendingNodes(firing: Firing, at: number) {
 
 export function temperatureReminders(firing: Firing, entry: Entry, source: RecordSource): NodeReminder[] {
   if (source !== 'live' || entry.kind !== 'temperature') return []
-  const { lastTemperature, nodes } = pendingNodes(firing, entry.at)
-  if (lastTemperature === undefined) return []
-  return nodes.filter(node => entry.value >= node.temperature)
+  // Compare against the previous reading: pendingNodes uses the latest
+  // temperature, which already includes this entry and would hide the node.
+  const previous = firing.entries
+    .filter((past): past is Extract<Entry, { kind: 'temperature' }> =>
+      past.kind === 'temperature' && past.at < entry.at)
+    .at(-1)?.value
+  if (previous === undefined) return []
+  return TEMPERATURE_NODES
+    .filter(node => previous < node.temperature && entry.value >= node.temperature
+      && !firing.remindedNodes?.includes(node.temperature))
+    .map(node => ({ temperature: node.temperature, actions: node.actions.map(action => action.text) }))
 }
 
 export function nextTemperatureNode(
