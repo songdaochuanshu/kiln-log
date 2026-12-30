@@ -12,6 +12,7 @@ interface EntryInput {
   kind: 'temperature' | 'fan' | 'wood' | 'damper' | 'door' | 'ignition' | 'cone' | 'finish'
   value?: number | string
   fanMode?: 'voltage' | 'legacy'
+  confirmed?: true
 }
 
 interface ForecastInput {
@@ -58,6 +59,7 @@ function integerInRange(value: unknown, max: number): value is number {
 function validEntry(entry: EntryInput, previousAge: number) {
   if (!entry || typeof entry !== 'object' || !inRange(entry.minutesAgo, 0, previousAge)) return false
   if (entry.kind !== 'fan' && entry.fanMode !== undefined) return false
+  if (entry.confirmed !== undefined && (entry.confirmed !== true || entry.kind !== 'fan' || entry.fanMode !== 'voltage')) return false
   switch (entry.kind) {
     case 'temperature': return integerInRange(entry.value, 2000)
     case 'fan': return (entry.fanMode === 'voltage' || entry.fanMode === 'legacy')
@@ -132,7 +134,7 @@ function describe(entry: EntryInput) {
   const when = entry.minutesAgo < 1 ? '基准时刻' : '基准前 ' + Math.round(entry.minutesAgo) + ' 分钟'
   switch (entry.kind) {
     case 'temperature': return `${when} 温度 ${entry.value}°C`
-    case 'fan': return entry.fanMode === 'legacy' ? `${when} 风机旧档位 ${entry.value}` : `${when} 风机 ${entry.value}V`
+    case 'fan': return entry.fanMode === 'legacy' ? `${when} 风机旧档位 ${entry.value}` : `${when} ${entry.confirmed ? '确认' : '记录'}风机电压 ${entry.value}V`
     case 'wood': return `${when} 添柴`
     case 'ignition': return `${when} 点火`
     case 'door': return `${when} 窑门${entry.value}`

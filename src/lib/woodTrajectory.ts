@@ -1,4 +1,4 @@
-import { LATE_FIRE_TEMPERATURE, type Entry, type Firing } from './firing'
+import { LATE_FIRE_TEMPERATURE, finishEntry, type Entry, type Firing } from './firing'
 
 type Reading = Extract<Entry, { kind: 'temperature' }>
 const MINUTE = 60_000
@@ -52,7 +52,8 @@ function fitHistory(firings: Firing[], temperature: number, cutoff: number) {
   const late = smooth((temperature - LATE_FIRE_TEMPERATURE + 50) / 100)
   const prior: Shape = { depth: 16 + 9 * late, trough: 7 - 2 * late, gain: 64 - 4 * late, duration: 34, cooling: 0.035 }
   const cycles = firings.flatMap(firing => {
-    const entries = independentEntries(firing).filter(entry => entry.at <= cutoff)
+    const finish = finishEntry(firing.entries, cutoff)
+    const entries = independentEntries(firing).filter(entry => entry.at <= cutoff && (!finish || entry.at <= finish.at))
     const wood = entries.filter(entry => entry.kind === 'wood')
     return wood.slice(1).flatMap((end, i) => {
       const start = wood[i].at

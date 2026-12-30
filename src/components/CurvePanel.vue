@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import RollingDigits from './RollingDigits.vue'
 import CurveFlare from './CurveFlare.vue'
 import { colors, curveSummary, curveTiming, drawCurve, type ChartForecast } from '../lib/curve'
-import { latest, peak, type Firing } from '../lib/firing'
+import { finishEntry, latest, peak, type Firing } from '../lib/firing'
 import ExportActions from './ExportActions.vue'
 
 const props = defineProps<{
@@ -17,7 +17,9 @@ const tip = ref<ReturnType<typeof drawCurve>>()
 const comparison = ref('')
 const available = computed(() => props.others.filter(f => latest(f, 'temperature')))
 const other = computed(() => available.value.find(f => f.id === comparison.value))
-const highest = computed(() => peak(props.firing))
+const finish = computed(() => finishEntry(props.firing.entries, props.now))
+const highest = computed(() => peak(props.firing, finish.value?.at))
+const peakLabel = computed(() => finish.value ? '驻火前峰值' : '峰值')
 const timing = computed(() => curveSummary(props.firing, props.now, props.recording))
 const comparisonTiming = computed(() => other.value && curveSummary(other.value, props.now))
 let observer: ResizeObserver
@@ -46,8 +48,8 @@ watch([() => props.firing, other, () => props.forecast], draw, { flush: 'post' }
   <section>
     <div class="row">
       <h2>温度曲线</h2>
-      <span class="peak" role="img" :aria-label="highest === undefined ? '暂无峰值' : '峰值 ' + highest + ' 摄氏度'">
-        峰值 <RollingDigits :digits="String(highest ?? '—')" /> °C
+      <span class="peak" role="img" :aria-label="highest === undefined ? '暂无' + peakLabel : peakLabel + ' ' + highest + ' 摄氏度'">
+        {{ peakLabel }} <RollingDigits :digits="String(highest ?? '—')" /> °C
       </span>
     </div>
     <small class="timing">{{ timing }}</small>
@@ -59,7 +61,7 @@ watch([() => props.firing, other, () => props.forecast], draw, { flush: 'post' }
       <div class="plot">
         <canvas ref="canvas" role="img" aria-label="窑温随钟点和经过时间的变化，详细记录见事件时间线"></canvas>
         <CurveFlare v-if="tip && tip.id === recordedId" :key="tip.id" :style="{ left: tip.x + 'px', top: tip.y + 'px' }" />
-        <p v-if="highest === undefined && !other">
+        <p v-if="!latest(firing, 'temperature') && !other">
           {{ firing.entries.length ? '已标出操作，等待首次测温' : '记下两次窑温后，测点会连成曲线' }}
         </p>
       </div>
@@ -70,6 +72,8 @@ watch([() => props.firing, other, () => props.forecast], draw, { flush: 'post' }
         <span :style="{ color: colors.fan }">■ 风机</span>
         <span :style="{ color: colors.damper }">◆ 闸板</span>
         <span :style="{ color: colors.door }">○ 窑门</span>
+        <span :style="{ color: colors.cone }">▲ 火照 · 倒了时倾斜</span>
+        <span :style="{ color: colors.finish }">◉ 驻火</span>
         <span v-if="other" :style="{ color: colors.compare }">┄ 历史</span>
         <span v-if="forecast" :style="{ color: colors.forecast }">┄ {{ forecastSource }}预测</span>
       </div>

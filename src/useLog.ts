@@ -1,5 +1,5 @@
-import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import { describe, lastUpdate, type Action, type Entry, type Firing } from './lib/firing'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { describe, finishEntry, lastUpdate, type Action, type Entry, type Firing } from './lib/firing'
 import {
   append, confirmMissedWood, createFiring, loadFirings, newId, removeFiring, restoreFirings, reviseEntry, storeForecastSnapshot,
 } from './lib/storage'
@@ -27,6 +27,12 @@ export function useLog() {
       const previous = current.get(firing.id)
       return previous && JSON.stringify(previous) === JSON.stringify(firing) ? previous : firing
     }).sort((a, b) => lastUpdate(b) - lastUpdate(a))
+  })
+  watch(active, firing => {
+    if (firing && finishEntry(firing.entries, Date.now())) {
+      dismissReminders()
+      dismissMissedWood()
+    }
   })
   let timer: number
 
@@ -73,7 +79,7 @@ export function useLog() {
       sync.localChanged()
     } catch (reason) {
       message.value = {}
-      error.value = reason instanceof Error && /已删除|已被修改|已点火/.test(reason.message)
+      error.value = reason instanceof Error && /已删除|已被修改|已点火|已驻火/.test(reason.message)
         ? reason.message : '保存失败，请检查浏览器存储权限和剩余空间后重试。'
     } finally {
       saving.value--

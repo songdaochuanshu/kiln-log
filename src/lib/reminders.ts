@@ -1,4 +1,4 @@
-import { CONE_CHECK_TEMPERATURE, LATE_FIRE_TEMPERATURE, legacyFan, type Entry, type Firing } from './firing'
+import { CONE_CHECK_TEMPERATURE, LATE_FIRE_TEMPERATURE, finishEntry, legacyFan, type Entry, type Firing } from './firing'
 import type { Forecast } from './forecast'
 
 interface NodeAction {
@@ -48,7 +48,7 @@ const STOKE = {
 }
 
 export function stokeReminder(firing: Firing, entry: Entry, source: RecordSource): StokeReminder | undefined {
-  if (source !== 'live' || entry.kind !== 'temperature' || entry.value >= CONE_CHECK_TEMPERATURE) return
+  if (source !== 'live' || entry.kind !== 'temperature' || finishEntry(firing.entries, entry.at) || entry.value >= CONE_CHECK_TEMPERATURE) return
   if (firing.stokeRemindedAt !== undefined && entry.at - firing.stokeRemindedAt < STOKE.cooldownMs) return
 
   const woodQuietMs = entry.value >= LATE_FIRE_TEMPERATURE ? STOKE.lateWoodQuietMs : STOKE.earlyWoodQuietMs
@@ -67,7 +67,7 @@ export function stokeReminder(firing: Firing, entry: Entry, source: RecordSource
     if (age < 0) continue
     if (past.kind === 'wood' && age < woodQuietMs) return
     if (past.kind === 'door' && past.value === '关闭' && age < STOKE.doorQuietMs) return
-    if (past.kind === 'fan' || past.kind === 'damper') {
+    if ((past.kind === 'fan' && !past.confirmed) || past.kind === 'damper') {
       if (age < STOKE.fanAndDamperQuietMs) return
     }
     if (past.kind !== 'temperature') continue
@@ -82,13 +82,13 @@ export function stokeReminder(firing: Firing, entry: Entry, source: RecordSource
 
 function explainedDip(entries: Entry[], at: number) {
   return entries.some(entry => entry.at >= at - MISSED_WOOD.windowMs && entry.at <= at && (
-    entry.kind === 'wood' || entry.kind === 'fan' || entry.kind === 'damper' ||
+    entry.kind === 'wood' || (entry.kind === 'fan' && !entry.confirmed) || entry.kind === 'damper' ||
     (entry.kind === 'door' && entry.value === '关闭')
   ))
 }
 
 export function missedWoodReminder(firing: Firing, entry: Entry, source: RecordSource): MissedWoodReminder | undefined {
-  if (source !== 'live' || entry.kind !== 'temperature') return
+  if (source !== 'live' || entry.kind !== 'temperature' || finishEntry(firing.entries, entry.at)) return
   const readings = firing.entries.filter((past): past is Extract<Entry, { kind: 'temperature' }> =>
     past.kind === 'temperature' && past.at >= entry.at - MISSED_WOOD.windowMs && past.at < entry.at)
   let i = readings.length - 1
@@ -111,7 +111,7 @@ export function missedWoodReminder(firing: Firing, entry: Entry, source: RecordS
 }
 
 export function missedWoodBackfill(firing: Firing, prompt: MissedWoodReminder, id: string): Entry | undefined {
-  if (firing.missedWoodAskedAt !== prompt.detectedAt || explainedDip(firing.entries, prompt.detectedAt)) return
+  if (finishEntry(firing.entries) || firing.missedWoodAskedAt !== prompt.detectedAt || explainedDip(firing.entries, prompt.detectedAt)) return
   return { kind: 'wood', id, at: prompt.startAt }
 }
 
@@ -160,7 +160,7 @@ function pendingNodes(firing: Firing, at: number) {
 }
 
 export function temperatureReminders(firing: Firing, entry: Entry, source: RecordSource): NodeReminder[] {
-  if (source !== 'live' || entry.kind !== 'temperature') return []
+  if (source !== 'live' || entry.kind !== 'temperature' || finishEntry(firing.entries, entry.at)) return []
   // Compare against the previous reading: pendingNodes uses the latest
   // temperature, which already includes this entry and would hide the node.
   const previous = firing.entries
@@ -177,7 +177,9 @@ export function temperatureReminders(firing: Firing, entry: Entry, source: Recor
 export function nextTemperatureNode(
   firing: Firing, forecast?: Pick<Forecast, 'anchorAt' | 'targets'>,
 ) {
-  const { nodes } = pendingNodes(firing, forecast?.anchorAt ?? Date.now())
+  const at = forecast?.anchorAt ?? Date.now()
+  if (finishEntry(firing.entries, at)) return
+  const { nodes } = pendingNodes(firing, at)
   const node = nodes[0]
   if (!node) return
   return { ...node, minutes: forecast?.targets.find(target => target.value === node.temperature)?.minutes ?? undefined }
