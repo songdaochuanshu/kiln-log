@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb'
 import { ignitionEntry, sameEntry, type Entry, type Firing } from './firing'
+import { appendForecastSnapshot, type ForecastSnapshot } from './forecastVerification'
 import {
   missedWoodBackfill, missedWoodReminder, stokeReminder, temperatureReminders,
   type MissedWoodReminder, type NodeReminder, type RecordSource, type StokeReminder,
@@ -48,6 +49,17 @@ export function newId() {
 
 export function loadFirings() {
   return transaction(readFirings)
+}
+
+export function storeForecastSnapshot(id: string, snapshot: ForecastSnapshot) {
+  return transaction(async store => {
+    const firing = await store.get(id)
+    if (!firing) return
+    const current = firing.forecastSnapshots ?? []
+    const snapshots = appendForecastSnapshot(current, snapshot)
+    if (snapshots !== current) await store.put({ ...firing, forecastSnapshots: snapshots })
+    return snapshots
+  })
 }
 
 export function restoreFirings(firings: Firing[]) {

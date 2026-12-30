@@ -3,11 +3,12 @@ import { computed, watch } from 'vue'
 import { Bell } from 'lucide-vue-next'
 import { clock, type Firing } from '../lib/firing'
 import type { Forecast } from '../lib/forecast'
+import type { WoodCycles } from '../lib/woodCycles'
 import { nextTemperatureNode, type MissedWoodReminder, type NodeReminder, type StokeReminder } from '../lib/reminders'
 
 const props = defineProps<{
   firing: Firing; forecast?: Forecast; reminders: NodeReminder[]; stoke?: StokeReminder
-  missedWood?: MissedWoodReminder; busy: boolean
+  missedWood?: MissedWoodReminder; busy: boolean; woodPrediction?: WoodCycles['prediction']
 }>()
 const emit = defineEmits<{ dismiss: []; dismissMissedWood: []; backfillMissedWood: [] }>()
 const next = computed(() => nextTemperatureNode(props.firing, props.forecast))
@@ -49,6 +50,9 @@ watch([() => props.reminders.length, () => props.stoke], ([count, stoke], [previ
         <li v-if="stoke && !missedWood">
           <strong>温度没升，该添柴了</strong>
           <span class="comparison">{{ stoke.temperature }}℃，{{ comparisonTime(stoke.comparisonMs) }}前 {{ stoke.previousTemperature }}℃</span>
+          <span v-if="woodPrediction && !woodPrediction.minutesUntilWood" class="comparison">
+            已到预计添柴时刻 {{ clock(woodPrediction.nextWoodAt).slice(0, 5) }}
+          </span>
         </li>
       </ul>
     </div>

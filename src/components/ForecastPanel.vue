@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Sparkles } from 'lucide-vue-next'
-import { clock } from '../lib/firing'
+import { clock, type lastWoodTime } from '../lib/firing'
+import { curveClock } from '../lib/curve'
 import type { Forecast } from '../lib/forecast'
+import type { WoodCycles } from '../lib/woodCycles'
 import type { AiForecast, AiState } from '../useForecast'
 
 const props = defineProps<{
@@ -11,6 +13,8 @@ const props = defineProps<{
   aiState: AiState
   aiUpdatedAt?: number
   aiError?: string
+  lastWood: ReturnType<typeof lastWoodTime>
+  woodPrediction?: WoodCycles['prediction']
 }>()
 
 const agnes = computed(() => props.aiState === 'ready' ? props.ai : undefined)
@@ -89,6 +93,14 @@ const basis = computed(() => {
         <template v-if="unavailable">{{ unavailable }}，当前显示本机模型。</template>
       </small>
     </template>
+    <div class="wood-timing">
+      <p v-if="lastWood">上次添柴 {{ clock(lastWood.at).slice(0, 5) }} · {{ lastWood.minutesAgo }} 分钟前</p>
+      <p v-else>还没记添柴</p>
+      <p v-if="lastWood && woodPrediction">
+        <strong>预计 {{ curveClock(lastWood.at, woodPrediction.nextWoodAt) }} 前后添下一轮</strong>，
+        {{ woodPrediction.minutesUntilWood ? '还剩约 ' + woodPrediction.minutesUntilWood + ' 分钟' : '已到预计时刻' }}
+      </p>
+    </div>
   </section>
 </template>
 
@@ -125,6 +137,9 @@ const basis = computed(() => {
   font-size: 16px; line-height: 1.65; color: #ffe3c2;
 }
 .basis { display: block; margin-top: 10px; color: #a99e86; line-height: 1.6; }
+.wood-timing { margin-top: 12px; padding-top: 8px; border-top: 1px solid #4a463c; line-height: 1.6; font-size: 14px; }
+.wood-timing p { margin: 2px 0; }
+.wood-timing strong { color: #ffb37a; }
 @media (max-width: 380px) {
   .main strong { font-size: 34px; }
   .points b { font-size: 15px; }

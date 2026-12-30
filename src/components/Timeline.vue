@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
-import { PencilLine, Plus } from 'lucide-vue-next'
-import { clock, describe, ignitionEntry, localDate, timelineEntries, type Action, type Entry, type Firing } from '../lib/firing'
+import { ChevronRight, PencilLine, Plus } from 'lucide-vue-next'
+import { clock, describe, expandedTimelineRows, ignitionEntry, localDate, timelineEntries, timelineRows, type Action, type Entry, type Firing } from '../lib/firing'
+import { curveClock } from '../lib/curve'
 import FiringGlyph from './FiringGlyph.vue'
 import EntryEditor from './EntryEditor.vue'
 
@@ -15,13 +16,32 @@ const backfilling = ref(false)
 const PAGE_SIZE = 30
 const count = ref(PAGE_SIZE)
 const operationsOnly = ref(false)
+const fold = ref(true)
+const expanded = ref(new Set<string>())
 const preference = 'kiln-log:timeline-filter'
+const foldPreference = 'kiln-log:fold-temperatures'
 try {
   operationsOnly.value = localStorage.getItem(preference) === 'operations'
+  fold.value = localStorage.getItem(foldPreference) !== 'off'
 } catch { /* Keep the default when storage is blocked. */ }
 
 const filtered = computed(() => timelineEntries(props.firing.entries, operationsOnly.value))
-const recent = computed(() => filtered.value.slice(-count.value).reverse())
+const rows = computed(() => timelineRows(filtered.value, fold.value))
+const recent = computed(() => expandedTimelineRows(rows.value.slice(0, count.value), expanded.value))
+
+function toggleFold() {
+  fold.value = !fold.value
+  expanded.value.clear()
+  count.value = PAGE_SIZE
+  try {
+    localStorage.setItem(foldPreference, fold.value ? 'on' : 'off')
+  } catch { /* Keep the selection for this session. */ }
+}
+
+function toggleGroup(id: string) {
+  if (expanded.value.has(id)) expanded.value.delete(id)
+  else expanded.value.add(id)
+}
 
 function setFilter(onlyOperations: boolean) {
   if (operationsOnly.value === onlyOperations) return
@@ -53,6 +73,7 @@ function insert(action: Action, at: number) {
     <div class="filters" role="group" aria-label="筛选烧制记录">
       <button type="button" :aria-pressed="!operationsOnly" @click="setFilter(false)">全部</button>
       <button type="button" :aria-pressed="operationsOnly" @click="setFilter(true)">只看操作</button>
+      <button v-if="!operationsOnly" type="button" :aria-pressed="fold" @click="toggleFold">折叠温度</button>
     </div>
     <div v-if="!recent.length" class="empty">
       <template v-if="operationsOnly">这窑还没有操作记录。</template>
@@ -60,22 +81,31 @@ function insert(action: Action, at: number) {
       <template v-else>这窑还没有记录。<a class="quiet" :href="'#record/' + firing.id">去记第一笔</a></template>
     </div>
     <ol v-else>
-      <li v-for="entry in recent" :key="entry.id"
-        :class="{ fresh: entry.id === recordedId, 'temperature-row': entry.kind === 'temperature' }">
-        <button class="event" aria-haspopup="dialog" @click="editing = entry">
-          <time :datetime="new Date(entry.at).toISOString()">
-            <small v-if="localDate(entry.at) !== firing.date">{{ localDate(entry.at) }}</small>
-            {{ clock(entry.at) }}
-          </time>
-          <span class="marker" :class="entry.kind">
-            <FiringGlyph :kind="entry.kind" :open="(entry.kind === 'damper' && entry.value === '开') || (entry.kind === 'door' && entry.value === '留缝')" />
-          </span>
-          <strong>{{ describe(entry) }}</strong>
-          <PencilLine class="edit" :size="17" />
-        </button>
-      </li>
+      <template v-for="row in recent" :key="row.id">
+        <li v-if="'readings' in row">
+          <button class="event temperature-group" type="button" :aria-expanded="expanded.has(row.id)" @click="toggleGroup(row.id)">
+            <span>{{ clock(row.readings[0].at).slice(0, 5) }}–{{ curveClock(row.readings[0].at, row.readings[row.readings.length - 1].at) }}</span>
+            <strong>温度 {{ row.readings[0].value }}→{{ row.readings[row.readings.length - 1].value }}℃</strong>
+            <span>{{ row.readings.length }} 笔</span>
+            <ChevronRight class="edit" :size="17" aria-hidden="true" />
+          </button>
+        </li>
+        <li v-else :class="{ fresh: row.id === recordedId, 'temperature-row': row.entry.kind === 'temperature' }">
+          <button class="event" aria-haspopup="dialog" @click="editing = row.entry">
+            <time :datetime="new Date(row.entry.at).toISOString()">
+              <small v-if="localDate(row.entry.at) !== firing.date">{{ localDate(row.entry.at) }}</small>
+              {{ clock(row.entry.at) }}
+            </time>
+            <span class="marker" :class="row.entry.kind">
+              <FiringGlyph :kind="row.entry.kind" :open="(row.entry.kind === 'damper' && row.entry.value === '开') || (row.entry.kind === 'door' && row.entry.value === '留缝')" />
+            </span>
+            <strong>{{ describe(row.entry) }}</strong>
+            <PencilLine class="edit" :size="17" />
+          </button>
+        </li>
+      </template>
     </ol>
-    <button v-if="recent.length < filtered.length" @click="count += PAGE_SIZE">加载更早记录</button>
+    <button v-if="count < rows.length" @click="count += PAGE_SIZE">加载更早记录</button>
     <EntryEditor v-if="editing" :entry="editing" :firing-date="firing.date" :busy="busy" :error="error"
       @save="save" @close="editing = undefined" />
     <EntryEditor v-if="backfilling" :firing-date="firing.date" :busy="busy" :error="error"
@@ -90,7 +120,7 @@ function insert(action: Action, at: number) {
 .timeline-heading [role=status] { order: 1; flex-basis: 100%; }
 .timeline-heading [role=status]:empty { display: none; }
 .timeline-heading .backfill { width: auto; padding-inline: 12px; }
-.filters { display: flex; gap: 8px; margin-bottom: 12px; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .filters button { width: auto; min-height: 44px; }
 .filters button[aria-pressed="true"] { background: var(--celadon); color: var(--glaze); border-color: var(--glaze); }
 [role=status] { color: var(--ember); }
@@ -131,6 +161,8 @@ li:first-child .marker::before, li:last-child .marker::after { display: none; }
 }
 .temperature-row:has(+ .temperature-row) .event,
 .temperature-row + .temperature-row .event { min-height: 44px; }
+.temperature-group { flex-wrap: wrap; min-height: 44px; gap: 2px 8px; font-size: 14px; }
+.temperature-group[aria-expanded="true"] .edit { transform: rotate(90deg); }
 .edit { flex: none; margin-left: auto; color: var(--muted); }
 time { font: 15px var(--meter); color: var(--muted); flex: 0 0 88px; }
 time small { display: block; font-size: 12px; }

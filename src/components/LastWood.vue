@@ -1,28 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { clock, lastWoodTime, type Entry } from '../lib/firing'
-import { woodCycles } from '../lib/woodCycles'
+import { computed } from 'vue'
+import { clock, type lastWoodTime } from '../lib/firing'
+import type { WoodCycles } from '../lib/woodCycles'
 import FiringGlyph from './FiringGlyph.vue'
 
-const props = defineProps<{ entries: Entry[] }>()
-const now = ref(Date.now())
-const lastWood = computed(() => lastWoodTime(props.entries, now.value))
-const cycles = computed(() => woodCycles(props.entries, now.value))
-const previous = computed(() => cycles.value.previous)
-const prediction = computed(() => cycles.value.prediction)
-let timer: number
+const props = defineProps<{ lastWood: ReturnType<typeof lastWoodTime>; cycles: WoodCycles }>()
+const previous = computed(() => props.cycles.previous)
+const prediction = computed(() => props.cycles.prediction)
 
 function signed(value: number) {
   return value > 0 ? '+' + value : String(value)
 }
 
-function updateTime() {
-  now.value = Date.now()
-}
-
-onMounted(() => { timer = window.setInterval(updateTime, 30_000) })
-onUnmounted(() => window.clearInterval(timer))
-watch(() => props.entries, updateTime)
 </script>
 
 <template>

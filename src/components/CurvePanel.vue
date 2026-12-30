@@ -2,12 +2,13 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import RollingDigits from './RollingDigits.vue'
 import CurveFlare from './CurveFlare.vue'
-import { colors, curveTiming, drawCurve, type ChartForecast } from '../lib/curve'
+import { colors, curveSummary, curveTiming, drawCurve, type ChartForecast } from '../lib/curve'
 import { latest, peak, type Firing } from '../lib/firing'
 import ExportActions from './ExportActions.vue'
 
 const props = defineProps<{
   firing: Firing; recordedId?: string; others: Firing[]; busy: boolean
+  now: number; recording: boolean
   forecast?: ChartForecast; forecastSource?: string
 }>()
 const emit = defineEmits<{ error: [message: string] }>()
@@ -17,6 +18,8 @@ const comparison = ref('')
 const available = computed(() => props.others.filter(f => latest(f, 'temperature')))
 const other = computed(() => available.value.find(f => f.id === comparison.value))
 const highest = computed(() => peak(props.firing))
+const timing = computed(() => curveSummary(props.firing, props.now, props.recording))
+const comparisonTiming = computed(() => other.value && curveSummary(other.value, props.now))
 let observer: ResizeObserver
 
 function draw() {
@@ -47,13 +50,14 @@ watch([() => props.firing, other, () => props.forecast], draw, { flush: 'post' }
         峰值 <RollingDigits :digits="String(highest ?? '—')" /> °C
       </span>
     </div>
+    <small class="timing">{{ timing }}</small>
     <select v-if="available.length" v-model="comparison" aria-label="对比历史烧制">
       <option value="">叠加历史曲线…</option>
       <option v-for="f in available" :key="f.id" :value="f.id">{{ f.date }} · {{ f.name }}</option>
     </select>
     <div class="chart" :style="{ backgroundColor: colors.background }">
       <div class="plot">
-        <canvas ref="canvas" role="img" aria-label="窑温随经过时间的变化，详细记录见事件时间线"></canvas>
+        <canvas ref="canvas" role="img" aria-label="窑温随钟点和经过时间的变化，详细记录见事件时间线"></canvas>
         <CurveFlare v-if="tip && tip.id === recordedId" :key="tip.id" :style="{ left: tip.x + 'px', top: tip.y + 'px' }" />
         <p v-if="highest === undefined && !other">
           {{ firing.entries.length ? '已标出操作，等待首次测温' : '记下两次窑温后，测点会连成曲线' }}
@@ -70,6 +74,7 @@ watch([() => props.firing, other, () => props.forecast], draw, { flush: 'post' }
         <span v-if="forecast" :style="{ color: colors.forecast }">┄ {{ forecastSource }}预测</span>
       </div>
     </div>
+    <small v-if="comparisonTiming" class="timing">对比 {{ comparisonTiming }} · 按经过时间对齐</small>
     <small>{{ curveTiming }} 点火和测温区间外的操作标在时间轴上。</small>
     <ExportActions :firing="firing" :other="other" :busy="busy" @error="emit('error', $event)" />
   </section>
@@ -79,6 +84,7 @@ watch([() => props.firing, other, () => props.forecast], draw, { flush: 'post' }
 select { margin-top: 18px; }
 .peak { color: var(--ember); font-size: 14px; }
 .peak .wheels { font: bold 21px/1.1 var(--meter); }
+.timing { display: block; margin-top: 5px; }
 .chart { padding: 14px 8px; margin: 16px 0 10px; overflow: hidden; border-radius: 3px; color: #ded7c6; }
 .plot { position: relative; }
 canvas { display: block; width: 100%; height: clamp(230px, 32vw, 350px); }

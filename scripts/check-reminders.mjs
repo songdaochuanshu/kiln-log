@@ -7,8 +7,8 @@ after(() => vite.close())
 const { missedWoodBackfill, missedWoodReminder, nextTemperatureNode, stokeReminder, temperatureReminders } =
   await vite.ssrLoadModule('/src/lib/reminders.ts')
 const { backupFile, readBackup } = await vite.ssrLoadModule('/src/lib/backup.ts')
-const { lastWoodTime, timelineEntries } = await vite.ssrLoadModule('/src/lib/firing.ts')
-const { woodCycles } = await vite.ssrLoadModule('/src/lib/woodCycles.ts')
+const { expandedTimelineRows, lastWoodTime, timelineEntries, timelineRows } = await vite.ssrLoadModule('/src/lib/firing.ts')
+const { nextWoodTiming, woodCycles } = await vite.ssrLoadModule('/src/lib/woodCycles.ts')
 
 const now = Date.UTC(2026, 0, 2, 18)
 const entry = (age, action) => ({ ...action, id: '1-2-3-' + age, at: now - age * 60_000 })
@@ -160,6 +160,26 @@ test('the timeline filter keeps all kinds of operations in order and hides tempe
   assert.deepEqual(timelineEntries([reading(1, 872)], true), [])
 })
 
+test('consecutive temperatures fold and expand in place without folding operations', () => {
+  const wood = entry(4, { kind: 'wood' }), fan = entry(1, { kind: 'fan', value: 2 })
+  const entries = [reading(6, 900), reading(5, 895), wood, reading(3, 910), reading(2, 912), fan, reading(0, 913)]
+  const groups = timelineRows(entries, true)
+  assert.equal(groups.length, 5)
+  assert.deepEqual(groups.filter(row => row.entry).map(row => row.entry), [entries[6], fan, wood])
+  assert.deepEqual(groups.filter(row => row.readings).map(row => row.readings), [entries.slice(3, 5), entries.slice(0, 2)])
+  const opened = expandedTimelineRows(groups, new Set([groups[2].id]))
+  assert.deepEqual(opened.slice(3, 5).map(row => row.entry), [entries[4], entries[3]])
+  assert.deepEqual(expandedTimelineRows(groups, new Set()), groups)
+  assert.deepEqual(timelineRows(entries, false).map(row => row.entry), entries.slice().reverse())
+})
+
+test('the next wood time combines the last wood timestamp and the predicted duration', () => {
+  const start = new Date(2026, 0, 2, 23, 56).getTime()
+  const target = new Date(2026, 0, 3, 0, 8).getTime()
+  assert.deepEqual(nextWoodTiming(start, 12, start + 4 * 60_000), { nextWoodAt: target, minutesUntilWood: 8 })
+  assert.deepEqual(nextWoodTiming(start, 12, target + 30_000), { nextWoodAt: target, minutesUntilWood: 0 })
+})
+
 test('a live rebound after a recent drop asks at the first low and uses the last peak as the onset', () => {
   const log = firing([reading(5, 903), reading(4, 903), reading(3, 900), reading(2, 895), reading(1, 895)])
   const rebound = reading(0, 896)
@@ -253,4 +273,5 @@ test('the current trend adjusts the cycle estimate and the late-fire range is na
   const climbing = woodCycles([...late, reading(1.5, 1124), reading(0, 1142)], now).prediction
   assert.ok(climbing.gainHigh > latePrediction.gainHigh)
   assert.ok(climbing.peak >= 1142)
+  assert.ok(climbing.nextWoodAt < latePrediction.nextWoodAt)
 })

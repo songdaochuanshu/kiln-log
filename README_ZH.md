@@ -14,7 +14,7 @@
 4. 点时间线中的记录可改温度、电压、本地日期和时分秒，点火也可以改时间，也可在添柴、闸板开、闸板关之间切换。删除单条需确认。跨日修改仍归入原烧制。
 5. 漏记时，在时间线点「补记一笔」。默认是 15 分钟前添柴，也可选点火、闸板开关、窑门留缝或关闭、温度或风机电压。选 5／15／30／60 分钟前，或手动填本地日期和时分秒，保存后按时间插回该次烧制。
 6. 有测温后，每保存一笔点火、温度、添柴、风机电压、闸板或窑门记录，都会自动请求 Agnes 预测。补记、修改和删除也会刷新预测。打开最后一笔超过 60 分钟的烧制时，跳过请求。等待、离线或接口失败时使用本机模型。测温和历史参考不足时，页面会说明无法估算趋势。
-7. 有点火记录时，温度曲线以点火时刻为零点。无点火时，取新建时间和首笔记录中较早者。叠加对比时，每窑各自计时。点火和测温区间外的动作标在时间轴上，其余动作标在连线上。动作标记不代表测温值。
+7. 有点火记录时，温度曲线以点火时刻为零点。无点火时，取新建时间和首笔记录中较早者。横轴上行显示当地钟点，跨零点标「次日」，下行显示经过时间。叠加对比时按各窑经过时间对齐，另列对比窑的起止钟点。点火和测温区间外的动作标在时间轴上，其余动作标在连线上。动作标记不代表测温值。
 8. CSV 包含本次所有事件、当地日期时间和毫秒时间戳。PNG 长图包含完整曲线、所选对比曲线及最近 18 笔记录。支持文件分享的设备可直接分享，否则可保存图片。
 
 ### 半方马蹄窑到温提醒
@@ -37,11 +37,15 @@
 
 实时记温时，和 45 秒到 3 分钟前窗口内最近的一笔测温比。温度持平或下降时，横幅显示「温度没升，该添柴了」及两笔温度，支持震动的设备震动一次，点「知道了」关闭。窗口内没有读数、补记或编辑时都不触发。添柴后按新记的窑温决定静默时间。低于 1000℃ 时静默 10 分钟，达到 1000℃ 时进入后火段，静默 5 分钟。关窑门后静默 10 分钟，调风机或动闸板后静默 5 分钟。烧制达到 1220℃ 后停发添柴提醒，停火以火照为准。同一窑两次提醒至少间隔 5 分钟，之后记录添柴会重置计时。提醒时间保存在本机和 JSON 备份里，刷新不会重弹同一笔。添柴后还没记新温度时，本机预测按添柴前的最后读数选用偏移。该读数达到 1000℃ 时，模型估计掉温更深、来得更早、也恢复得更快。
 
-记温区顶部常驻显示「上次添柴 21:02 · 6 分钟前」，每 30 秒更新时间。还没记过时显示「还没记添柴」。时间线默认「全部」，切到「只看操作」可查看添柴、风机、闸板、窑门和点火记录。浏览器会记住选择。
+记温区顶部常驻显示「上次添柴 21:02 · 6 分钟前」，每 30 秒更新时间。还没记过时显示「还没记添柴」。时间线默认「全部」，连续测温折叠成一行，点开可逐笔编辑。操作始终逐条显示，也可切到「只看操作」。浏览器会记住筛选和折叠设置。
 
 实时记温时，若最近 5 分钟内先掉温再回升，且没有添柴、关窑门、调风机或动闸板记录可解释，会问「刚才是不是添柴了？」。按掉温前的窑温分段，低于 1000℃ 至少掉 8℃，后火至少掉 12℃。点「是，补记添柴」会在开始掉温前的最后一笔读数时刻插入记录。点「不是」关闭，同一次掉温刷新后也不会重问。
 
 上次添柴下方显示最近一个完整周期的净升温、耗时和最低读数。一个周期从一次添柴到下一次，净升温取两端各自最近 3 分钟内的最后一笔测温之差。本轮预测在本机参考同属前火或后火、起始温度与当前相差不到 100℃ 的最近最多三轮的净升温和耗时，有当前回升走势时也纳入。面板提示净升温范围、估计峰值和距常见添柴间隔的时间，后火的升温范围会收窄。添柴少于两次时显示「再记一轮添柴就能算」。
+
+预测框同时显示上次添柴的钟点、距今分钟数、预计下一轮的钟点和倒计时。若到预计时刻时实时测温触发了添柴提醒，横幅会附上预计时间。添柴或关窑门后，本机模型估算先降后回温，回升沿用操作前约 30 分钟的测温趋势或同温段历史，区间下限参考掉温低点。
+
+预测结果的来源和 10、15、30 分钟区间随烧制存入本机和 JSON 备份。每个到期区间用到期前后 3 分钟内最近的实测校验，没有实测就跳过。校验显示命中与否、实测减去区间中值的偏差、本场命中率和平均带符号偏差。
 
 ## 本地运行
 
@@ -93,6 +97,8 @@ Kiln Log is a mobile-first, Chinese-language firing journal for wood-fired kilns
 - The recorder shows the last wood addition's local time and elapsed minutes at the top, updated every 30 seconds. The timeline defaults to All and remembers whether you switch to Actions only.
 - An unexplained drop followed by a rebound within five minutes can ask whether you added wood. Confirm to backfill the addition at the last reading before the drop, or dismiss the question for that dip.
 - The recorder shows the latest complete wood cycle's net gain, duration and low. The on-device estimate uses up to three cycles starting within 100°C of current temperatures and in the same firing phase and the current recovery trend when available. The predicted gain range narrows in late fire.
+- Consecutive readings fold into expandable summaries by default, while actions stay visible. The forecast panel shows the last wood addition and the estimated clock time and countdown for the next one.
+- Forecast verification keeps the published ranges with each firing and in JSON backups, and checks each against the closest reading within three minutes of its target. The chart shows local clock time above elapsed time, with comparison firings aligned by elapsed time.
 - The chart uses ignition as elapsed time zero for each firing, including comparisons. Without an ignition entry, the earlier of creation and the first entry sets zero. The ignition marker and actions outside the measured interval sit on the time axis. Other actions sit on the line between readings.
 - Export every event as CSV with local dates, times and epoch milliseconds. The PNG includes the full chart, optional comparison and latest 18 events. Save it or use native file sharing where supported.
 

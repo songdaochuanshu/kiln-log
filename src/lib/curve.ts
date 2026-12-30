@@ -1,4 +1,5 @@
-import { elapsed, ignitionEntry, lastUpdate, peak, type Entry, type Firing } from './firing'
+import { clock, elapsed, ignitionEntry, lastUpdate, localDate, peak, type Entry, type Firing } from './firing'
+import { LIVE_WINDOW } from './forecast'
 
 export const colors = {
   temperature: '#ff9757', fan: '#94d9c7', wood: '#ffd27f', damper: '#f7f1e5', door: '#a8c8ff',
@@ -19,10 +20,38 @@ function readings(firing: Firing) {
   return firing.entries.filter((e): e is Reading => e.kind === 'temperature')
 }
 
-export const curveTiming = '各窑从点火起计时，无点火则取新建时间和首笔记录中较早者。'
+export const curveTiming = '上行是本窑钟点，下行是经过时间。各窑从点火起算，无点火则取新建和首笔记录的较早时间。'
 
 function fallbackStart(firing: Firing) {
   return Math.min(firing.started, firing.entries[0]?.at ?? firing.started)
+}
+
+export function curveClock(start: number, at: number, seconds = false) {
+  const dateOffset = (Date.parse(localDate(at)) - Date.parse(localDate(start))) / 86_400_000
+  const day = dateOffset === 1 ? '次日 ' : dateOffset === -1 ? '前日 '
+    : dateOffset > 1 ? '+' + dateOffset + '日 ' : dateOffset < -1 ? dateOffset + '日 ' : ''
+  return day + clock(at).slice(0, seconds ? 8 : 5)
+}
+
+export function curveTick(start: number, offset: number, seconds: boolean, clockSeconds = false) {
+  return {
+    clock: curveClock(start, start + offset, clockSeconds),
+    elapsed: (offset < 0 ? '−' : '') + elapsed(Math.abs(offset), seconds),
+  }
+}
+
+export function curveSummary(firing: Firing, now: number, recording = false) {
+  const ignition = ignitionEntry(firing.entries)
+  const start = ignition?.at ?? fallbackStart(firing)
+  const last = firing.entries.filter(entry => entry.at <= now).at(-1)?.at ?? Math.min(firing.started, now)
+  const live = recording && now - last <= LIVE_WINDOW
+  const end = live ? now : last
+  const minutes = Math.max(0, Math.floor((end - start) / 60_000))
+  const hours = Math.floor(minutes / 60)
+  const duration = (hours ? hours + ' 小时' : '') + (minutes % 60 || !hours ? ' ' + minutes % 60 + ' 分钟' : '')
+  const ending = live ? '现在 ' : '末次记录 '
+  return curveClock(start, start) + (ignition ? ' 点火' : ' 起算') + ' → ' + ending +
+    curveClock(start, end) + '，' + (ignition ? '已烧 ' : '经过 ') + duration.trim()
 }
 
 export function marker(ctx: Context, kind: Operation, x: number, y: number, radius = 6) {
@@ -88,7 +117,7 @@ export function drawCurve(
   const firstTick = Math.floor(earliest / step)
   const lastTick = earliest === 0 ? intervals : Math.ceil(duration / step)
   const span = (lastTick - firstTick) * step
-  const left = 46, right = width - 24, bottom = height - 48
+  const left = 46, right = width - 24, bottom = height - 62
   const x = (ms: number) => left + (right - left) * (ms - firstTick * step) / span
   const y = (value: number) => bottom - (bottom - 24) * value / top
 
@@ -107,10 +136,15 @@ export function drawCurve(
     ctx.lineTo(right, y(value))
   }
   ctx.stroke()
-  ctx.textAlign = 'center'
   for (let i = firstTick; i <= lastTick; i++) {
     const ms = i * step
-    ctx.fillText((ms < 0 ? '−' : '') + elapsed(Math.abs(ms), seconds), x(ms), bottom + 21)
+    const tick = curveTick(start, ms, seconds, step < 60_000)
+    ctx.font = '11px monospace'
+    ctx.textAlign = i === firstTick ? 'left' : i === lastTick ? 'right' : 'center'
+    ctx.fillText(tick.clock, x(ms) + (i === firstTick ? -18 : i === lastTick ? 18 : 0), bottom + 20)
+    ctx.font = '12px monospace'
+    ctx.textAlign = 'center'
+    ctx.fillText(tick.elapsed, x(ms), bottom + 37)
   }
   ctx.font = '12px sans-serif'
   ctx.fillText(seconds ? '经过时间（分:秒）' : '经过时间（时:分）', width / 2, height - 3)

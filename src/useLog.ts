@@ -1,6 +1,9 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { describe, lastUpdate, type Action, type Entry, type Firing } from './lib/firing'
-import { append, confirmMissedWood, createFiring, loadFirings, newId, removeFiring, restoreFirings, reviseEntry } from './lib/storage'
+import {
+  append, confirmMissedWood, createFiring, loadFirings, newId, removeFiring, restoreFirings, reviseEntry, storeForecastSnapshot,
+} from './lib/storage'
+import type { ForecastSnapshot } from './lib/forecastVerification'
 import type { MissedWoodReminder, NodeReminder, StokeReminder } from './lib/reminders'
 
 type NoticeArea = 'backup' | 'home' | 'recorder' | 'fan' | 'timeline'
@@ -80,6 +83,18 @@ export function useLog() {
   function replaceFiring(updated: Firing) {
     firings.value = [updated, ...firings.value.filter(f => f.id !== updated.id)]
       .sort((a, b) => lastUpdate(b) - lastUpdate(a))
+  }
+
+  async function saveForecast(id: string, snapshot: ForecastSnapshot) {
+    try {
+      const forecastSnapshots = await storeForecastSnapshot(id, snapshot)
+      if (forecastSnapshots) {
+        // Keep the entry array intact so storing a forecast never requests another one.
+        firings.value = firings.value.map(firing => firing.id === id ? { ...firing, forecastSnapshots } : firing)
+      }
+    } catch {
+      error.value ||= '预测快照保存失败，请检查浏览器存储空间。'
+    }
   }
 
   function record(action: Action, onSaved?: () => void) {
@@ -167,6 +182,6 @@ export function useLog() {
 
   return {
     active, recording, status, saving, firings, message, error, reminders, stoke, missedWood,
-    dismissReminders, dismissMissedWood, backfillMissedWood, start, record, insert, revise, restore, discard,
+    dismissReminders, dismissMissedWood, backfillMissedWood, start, record, insert, revise, restore, discard, saveForecast,
   }
 }
