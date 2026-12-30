@@ -16,7 +16,12 @@ export interface Firing {
   started: number
   entries: Entry[]
   remindedNodes?: number[]
+  stokeRemindedAt?: number
+  missedWoodAskedAt?: number
 }
+
+export const LATE_FIRE_TEMPERATURE = 1000
+export const CONE_CHECK_TEMPERATURE = 1220
 
 export const labels = {
   temperature: '温度', fan: '风机电压', wood: '添柴', damper: '闸板', door: '窑门', ignition: '点火',
@@ -54,6 +59,19 @@ export function latest<K extends Entry['kind']>(firing: Firing, kind: K) {
     const entry = firing.entries[i]
     if (entry.kind === kind) return entry as Extract<Entry, { kind: K }>
   }
+}
+
+export function lastWoodTime(entries: Entry[], now: number) {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]
+    if (entry.kind === 'wood' && entry.at <= now) {
+      return { at: entry.at, minutesAgo: Math.floor((now - entry.at) / 60_000) }
+    }
+  }
+}
+
+export function timelineEntries(entries: Entry[], operationsOnly: boolean) {
+  return operationsOnly ? entries.filter(entry => entry.kind !== 'temperature') : entries
 }
 
 export function ignitionEntry(entries: Entry[]) {

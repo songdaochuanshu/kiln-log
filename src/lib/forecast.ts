@@ -1,4 +1,4 @@
-import { legacyFan, type Entry, type Firing } from './firing'
+import { LATE_FIRE_TEMPERATURE, legacyFan, type Entry, type Firing } from './firing'
 
 // On-device forecast model. It recomputes from the firing record itself, so
 // every new entry (temperature, wood, fan voltage, damper, door) updates the
@@ -58,6 +58,11 @@ const MINUTE = 60000
 export const LIVE_WINDOW = 60 * MINUTE
 const TARGETS = [1220, 1240]
 const HORIZONS = [10, 15, 30]
+// Heuristic offsets for wood additions without a subsequent reading.
+const WOOD_DIP = {
+  early: { depth: 15, peakMinutes: 7 },
+  late: { depth: 25, peakMinutes: 2 },
+}
 
 function clamp(value: number, low: number, high: number) {
   return Math.min(high, Math.max(low, value))
@@ -129,8 +134,9 @@ interface OperationEffect {
 
 /** Effects of operations logged after the last reading; earlier ones are
  * already inside the measured trend. */
-function dip(minutes: number, depth: number) {
-  return minutes <= 0 ? 0 : -depth * (minutes / 7) * Math.exp(1 - minutes / 7)
+function dip(minutes: number, depth: number, peakMinutes: number) {
+  const scaled = minutes / peakMinutes
+  return minutes <= 0 ? 0 : -depth * scaled * Math.exp(1 - scaled)
 }
 
 function operationEffects(firing: Firing, last: Reading, anchorAt: number) {
@@ -151,15 +157,14 @@ function operationEffects(firing: Firing, last: Reading, anchorAt: number) {
         offset: t => (t <= 0 ? 0 : push * (t - 6 * (1 - Math.exp(-t / 6)))),
       })
     } else if (entry.kind === 'wood' && entry.at > last.at) {
+      const { depth, peakMinutes } = last.value >= LATE_FIRE_TEMPERATURE ? WOOD_DIP.late : WOOD_DIP.early
       effects.push({
         at: entry.at,
         kind: 'wood',
-        // Opening the port to add wood drops the temperature first, then it
-        // recovers back to the trend over roughly half an hour.
-        offset: t => dip(t, 15),
+        offset: t => dip(t, depth, peakMinutes),
       })
     } else if (entry.kind === 'door' && entry.value === '关闭' && entry.at > last.at) {
-      effects.push({ at: entry.at, kind: 'door', offset: t => dip(t, 10) })
+      effects.push({ at: entry.at, kind: 'door', offset: t => dip(t, 10, 7) })
     } else if (entry.kind === 'damper' && entry.at > last.at) {
       effects.push({ at: entry.at, kind: 'damper', offset: () => 0 })
     }

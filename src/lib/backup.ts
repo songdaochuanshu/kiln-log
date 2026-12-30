@@ -42,6 +42,8 @@ function validFiring(firing: Firing) {
   const nodes = firing.remindedNodes
   if (nodes !== undefined && (!Array.isArray(nodes) || !nodes.every(node =>
     Number.isInteger(node) && node >= 0 && node <= 2000) || new Set(nodes).size !== nodes.length)) return false
+  if (firing.stokeRemindedAt !== undefined && !validTime(firing.stokeRemindedAt)) return false
+  if (firing.missedWoodAskedAt !== undefined && !validTime(firing.missedWoodAskedAt)) return false
   const date = new Date(firing.date)
   return date.getUTCFullYear() > 0 && date.toISOString().slice(0, 10) === firing.date &&
     Array.isArray(firing.entries) && firing.entries.every(validEntry) && uniqueIds(firing.entries)

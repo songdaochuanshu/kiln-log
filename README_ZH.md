@@ -33,6 +33,16 @@
 
 同一窑里已记过关窑门或合闸板，就跳过相应动作。风机以曾记录的实际电压为准，达到或超过目标电压就跳过，旧档位不计。1000℃ 的合闸和电压分别判断。1240℃ 时如闸板最后已记为开，仍提醒驻火和看火照。
 
+### 添柴提醒与操作记录
+
+实时记温时，和 45 秒到 3 分钟前窗口内最近的一笔测温比。温度持平或下降时，横幅显示「温度没升，该添柴了」及两笔温度，支持震动的设备震动一次，点「知道了」关闭。窗口内没有读数、补记或编辑时都不触发。添柴后按新记的窑温决定静默时间。低于 1000℃ 时静默 10 分钟，达到 1000℃ 时进入后火段，静默 5 分钟。关窑门后静默 10 分钟，调风机或动闸板后静默 5 分钟。烧制达到 1220℃ 后停发添柴提醒，停火以火照为准。同一窑两次提醒至少间隔 5 分钟，之后记录添柴会重置计时。提醒时间保存在本机和 JSON 备份里，刷新不会重弹同一笔。添柴后还没记新温度时，本机预测按添柴前的最后读数选用偏移。该读数达到 1000℃ 时，模型估计掉温更深、来得更早、也恢复得更快。
+
+记温区顶部常驻显示「上次添柴 21:02 · 6 分钟前」，每 30 秒更新时间。还没记过时显示「还没记添柴」。时间线默认「全部」，切到「只看操作」可查看添柴、风机、闸板、窑门和点火记录。浏览器会记住选择。
+
+实时记温时，若最近 5 分钟内先掉温再回升，且没有添柴、关窑门、调风机或动闸板记录可解释，会问「刚才是不是添柴了？」。按掉温前的窑温分段，低于 1000℃ 至少掉 8℃，后火至少掉 12℃。点「是，补记添柴」会在开始掉温前的最后一笔读数时刻插入记录。点「不是」关闭，同一次掉温刷新后也不会重问。
+
+上次添柴下方显示最近一个完整周期的净升温、耗时和最低读数。一个周期从一次添柴到下一次，净升温取两端各自最近 3 分钟内的最后一笔测温之差。本轮预测在本机参考同属前火或后火、起始温度与当前相差不到 100℃ 的最近最多三轮的净升温和耗时，有当前回升走势时也纳入。面板提示净升温范围、估计峰值和距常见添柴间隔的时间，后火的升温范围会收窄。添柴少于两次时显示「再记一轮添柴就能算」。
+
 ## 本地运行
 
 建议使用 Node.js 22.12+ 和 npm。在项目根目录执行以下命令。
@@ -42,7 +52,7 @@ npm ci
 npm run dev
 ```
 
-打开终端显示的本地地址。运行 `node --test scripts/check-forecast.mjs` 可验证预测模型和模拟 Agnes 接口，运行 `node --test scripts/check-reminders.mjs` 可验证到温提醒。开发模式下不注册 Service Worker。要在本机体验生产版本的离线功能，可运行以下命令。
+打开终端显示的本地地址。运行 `node --test scripts/check-forecast.mjs` 可验证预测模型和模拟 Agnes 接口，运行 `node --test scripts/check-reminders.mjs` 可验证到温提醒、添柴提醒和时间线逻辑。开发模式下不注册 Service Worker。要在本机体验生产版本的离线功能，可运行以下命令。
 
 ```sh
 npm run build
@@ -79,6 +89,10 @@ Kiln Log is a mobile-first, Chinese-language firing journal for wood-fired kilns
 - Choose 「补记一笔」 to enter a missed event. Wood added 15 minutes ago is selected by default. The other shortcuts are 5, 30 and 60 minutes ago. You can enter a local date and time down to the second.
 - After the first temperature reading, saving, backfilling, editing or deleting an event requests a forecast from Agnes. Opening a firing whose latest event is over 60 minutes old skips the request. When offline or waiting for Agnes, or if the request fails, the on-device model estimates the trend when enough data is available.
 - Live readings that cross a threshold show a dismissible, one-time banner and vibrate when supported. The recorder previews the next applicable action and shows an ETA when the on-device heating rate is positive. Backfilling and editing do not trigger banners. See the table above for this kiln’s thresholds.
+- If a live reading is flat or lower than the most recent reading from 45 seconds to 3 minutes earlier, the banner suggests adding wood and shows the comparison. After adding wood, the reminder pauses for 10 minutes below 1000°C and 5 minutes at or above 1000°C, based on the new reading. Closing the door pauses reminders for 10 minutes. Fan or damper changes pause them for 5 minutes. The on-device model estimates a deeper, shorter dip if the last reading before adding wood was at least 1000°C. It stops after the firing reaches 1220°C. The 5-minute cooldown is saved per firing and resets when a subsequent wood addition is logged.
+- The recorder shows the last wood addition's local time and elapsed minutes at the top, updated every 30 seconds. The timeline defaults to All and remembers whether you switch to Actions only.
+- An unexplained drop followed by a rebound within five minutes can ask whether you added wood. Confirm to backfill the addition at the last reading before the drop, or dismiss the question for that dip.
+- The recorder shows the latest complete wood cycle's net gain, duration and low. The on-device estimate uses up to three cycles starting within 100°C of current temperatures and in the same firing phase and the current recovery trend when available. The predicted gain range narrows in late fire.
 - The chart uses ignition as elapsed time zero for each firing, including comparisons. Without an ignition entry, the earlier of creation and the first entry sets zero. The ignition marker and actions outside the measured interval sit on the time axis. Other actions sit on the line between readings.
 - Export every event as CSV with local dates, times and epoch milliseconds. The PNG includes the full chart, optional comparison and latest 18 events. Save it or use native file sharing where supported.
 
