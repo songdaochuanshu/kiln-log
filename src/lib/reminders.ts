@@ -52,6 +52,15 @@ export function stokeReminder(firing: Firing, entry: Entry, source: RecordSource
   if (firing.stokeRemindedAt !== undefined && entry.at - firing.stokeRemindedAt < STOKE.cooldownMs) return
 
   const woodQuietMs = entry.value >= LATE_FIRE_TEMPERATURE ? STOKE.lateWoodQuietMs : STOKE.earlyWoodQuietMs
+  // A stoke dip can run long and deep in late fire; while the temperature
+  // is still below where it was when wood went in, it has not recovered
+  // yet, so prompting for more wood is a false alarm (cap 15 minutes).
+  const lastWood = firing.entries.filter(past => past.kind === 'wood' && past.at <= entry.at).at(-1)
+  if (lastWood && entry.at - lastWood.at < 15 * MINUTE_MS) {
+    const beforeWood = firing.entries.filter((past): past is Extract<Entry, { kind: 'temperature' }> =>
+      past.kind === 'temperature' && past.at <= lastWood.at).at(-1)
+    if (beforeWood && entry.value < beforeWood.value - 5) return
+  }
   let previous: Extract<Entry, { kind: 'temperature' }> | undefined
   for (const past of firing.entries) {
     const age = entry.at - past.at
