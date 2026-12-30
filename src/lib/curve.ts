@@ -3,7 +3,7 @@ import { LIVE_WINDOW } from './forecast'
 
 export const colors = {
   temperature: '#ff9757', fan: '#94d9c7', wood: '#ffd27f', damper: '#f7f1e5', door: '#a8c8ff',
-  ignition: '#ffa5ae', compare: '#a3beb8', muted: '#ccc3b2', background: '#242421', forecast: '#c4a6e8',
+  ignition: '#ffa5ae', cone: '#ffe08a', finish: '#ff7a59', compare: '#a3beb8', muted: '#ccc3b2', background: '#242421', forecast: '#c4a6e8',
 }
 
 export interface ChartForecast {

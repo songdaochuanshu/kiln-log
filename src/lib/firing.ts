@@ -5,6 +5,8 @@ export type Action =
   | { kind: 'fan'; value: number; mode: 'voltage' }
   | { kind: 'wood' }
   | { kind: 'ignition' }
+  | { kind: 'cone'; value: '未倒' | '倒了' }
+  | { kind: 'finish' }
   | { kind: 'damper'; value: '开' | '关' }
   | { kind: 'door'; value: '留缝' | '关闭' }
 
@@ -45,7 +47,7 @@ export const LATE_FIRE_TEMPERATURE = 1000
 export const CONE_CHECK_TEMPERATURE = 1220
 
 export const labels = {
-  temperature: '温度', fan: '风机电压', wood: '添柴', damper: '闸板', door: '窑门', ignition: '点火',
+  temperature: '温度', fan: '风机电压', wood: '添柴', damper: '闸板', door: '窑门', ignition: '点火', cone: '看火照', finish: '驻火',
 }
 
 export function legacyFan(entry: Entry) {
@@ -70,6 +72,8 @@ export function describe(entry: Entry) {
       return entry.value ? '风机 ' + entry.value + 'V' : '风机关闭 0V'
     case 'wood': return '添柴'
     case 'ignition': return labels.ignition
+    case 'cone': return '看火照 · ' + entry.value
+    case 'finish': return '驻火'
     case 'door': return doorLabel(entry.value)
     case 'damper': return '闸板' + (entry.value === '开' ? '打开' : '关闭')
   }

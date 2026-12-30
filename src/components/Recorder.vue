@@ -27,6 +27,8 @@ const currentVoltage = computed(() => fan.value && !legacyFan(fan.value) ? fan.v
 const damper = computed(() => latest(props.firing, 'damper')?.value)
 const door = computed(() => latest(props.firing, 'door')?.value)
 const ignition = computed(() => ignitionEntry(props.firing.entries))
+const cone = computed(() => latest(props.firing, 'cone')?.value)
+const finish = computed(() => latest(props.firing, 'finish'))
 const lastWood = computed(() => lastWoodTime(props.firing.entries, props.now))
 const cycles = computed(() => woodCycles(props.firing.entries, props.now))
 const voltage = ref('')
@@ -74,6 +76,16 @@ function recordVoltage(value: number) {
         <FiringGlyph kind="ignition" />
         <span v-if="ignition">已点火 <small>{{ clock(ignition.at).slice(0, 5) }}</small></span>
         <span v-else>点火</span>
+      </button>
+      <button v-for="value in (['未倒', '倒了'] as const)" :key="value" :disabled="busy" :aria-pressed="cone === value"
+        @click="$emit('record', { kind: 'cone', value })">
+        <FiringGlyph kind="cone" />火照{{ value }}
+      </button>
+      <button class="ignition" :disabled="busy || !!finish" :aria-pressed="!!finish"
+        @click="$emit('record', { kind: 'finish' })">
+        <FiringGlyph kind="finish" />
+        <span v-if="finish">已驻火 <small>{{ clock(finish.at).slice(0, 5) }}</small></span>
+        <span v-else>驻火</span>
       </button>
       <button v-for="value in (['留缝', '关闭'] as const)" :key="value" :disabled="busy" :aria-pressed="door === value"
         @click="$emit('record', { kind: 'door', value })">

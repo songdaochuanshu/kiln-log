@@ -9,7 +9,7 @@ interface Env {
 
 interface EntryInput {
   minutesAgo: number
-  kind: 'temperature' | 'fan' | 'wood' | 'damper' | 'door' | 'ignition'
+  kind: 'temperature' | 'fan' | 'wood' | 'damper' | 'door' | 'ignition' | 'cone' | 'finish'
   value?: number | string
   fanMode?: 'voltage' | 'legacy'
 }
@@ -64,6 +64,8 @@ function validEntry(entry: EntryInput, previousAge: number) {
       && integerInRange(entry.value, entry.fanMode === 'legacy' ? 5 : 220)
     case 'door': return entry.value === '留缝' || entry.value === '关闭'
     case 'damper': return entry.value === '开' || entry.value === '关'
+    case 'cone': return entry.value === '未倒' || entry.value === '倒了'
+    case 'finish':
     case 'ignition':
     case 'wood': return entry.value === undefined
     default: return false
@@ -135,6 +137,8 @@ function describe(entry: EntryInput) {
     case 'ignition': return `${when} 点火`
     case 'door': return `${when} 窑门${entry.value}`
     case 'damper': return `${when} 闸板${entry.value}`
+    case 'cone': return `${when} 看火照${entry.value}`
+    case 'finish': return `${when} 驻火`
   }
 }
 

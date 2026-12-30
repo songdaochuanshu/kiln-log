@@ -29,6 +29,8 @@ function validEntry(entry: Entry) {
     case 'damper': return entry.value === '开' || entry.value === '关'
     case 'wood': return true
     case 'ignition': return !('value' in entry)
+    case 'cone': return entry.value === '未倒' || entry.value === '倒了'
+    case 'finish': return !('value' in entry)
     default: return false
   }
 }

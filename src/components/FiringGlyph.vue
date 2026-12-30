@@ -27,6 +27,8 @@ defineProps<{ kind: Entry['kind']; open?: boolean }>()
       <path v-for="i in 3" :key="i" :transform="'rotate(' + i * 120 + ' 16 16)'"
         d="M12 14C7 7 13 1 20 2c6 1 6 7 2 7q-5 0-6 3Z" />
     </g>
+    <g v-else-if="kind === 'cone'"><path d="M16 4 24 26H8Z"/><path d="M16 12v6"/></g>
+    <g v-else-if="kind === 'finish'"><circle cx="16" cy="16" r="10"/><path d="M16 10v6l4 3"/></g>
     <path v-else-if="kind === 'ignition'" d="M16 3C17 11 25 12 25 20a9 9 0 0 1-18 0c0-5 3-8 5-10 0 4 1 5 2 6 3-4 3-8 2-13Z"/>
     <path v-else fill="currentColor" stroke="none"
       d="M14 30C5 28 2 17 8 10c-1 5 2 7 3 7C8 10 18 8 15 1c10 5 4 13 9 16l2-6c5 11-1 18-8 19 4-4 3-8-1-12 0 4-7 7-3 12Z"/>
