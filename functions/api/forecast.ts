@@ -243,23 +243,32 @@ async function handlePost(context: { request: Request; env: Env }) {
   const baseUrl = (env.AGNES_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, '')
   const model = env.AGNES_MODEL?.trim() || DEFAULT_MODEL
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 25000)
+  const timeout = setTimeout(() => controller.abort(), 45000)
   try {
-    const response = await fetch(baseUrl + '/chat/completions', {
-      method: 'POST',
-      redirect: 'error',
-      headers: {
-        'content-type': 'application/json',
-        authorization: 'Bearer ' + key,
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        messages: [{ role: 'user', content: buildPrompt(input) }],
-      }),
-      signal: controller.signal,
+    const payload = JSON.stringify({
+      model,
+      temperature: 0.2,
+      messages: [{ role: 'user', content: buildPrompt(input) }],
     })
-    if (!response.ok) return json({ error: 'ai-error', status: response.status }, 502)
+    // Agnes rate-limits shared Cloudflare egress IPs (429) even at low volume;
+    // a couple of spaced retries usually get through.
+    let response: Response | undefined
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (attempt > 0) await new Promise(resolve => setTimeout(resolve, attempt * 2500))
+      response = await fetch(baseUrl + '/chat/completions', {
+        method: 'POST',
+        redirect: 'error',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + key,
+          'user-agent': 'kiln-log/1.0 (+https://kiln.openserve.cloud)',
+        },
+        body: payload,
+        signal: controller.signal,
+      })
+      if (response.ok || (response.status !== 429 && response.status < 500)) break
+    }
+    if (!response?.ok) return json({ error: 'ai-error', status: response?.status }, 502)
 
     const data = await response.json().catch(reason => {
       if (controller.signal.aborted) throw reason
