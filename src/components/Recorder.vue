@@ -5,13 +5,14 @@ import TemperaturePad from './TemperaturePad.vue'
 import FanPanel from './FanPanel.vue'
 import ForecastPanel from './ForecastPanel.vue'
 import FiringReminders from './FiringReminders.vue'
+import LastWood from './LastWood.vue'
 import { clock, describe, doorLabel, ignitionEntry, latest, legacyFan, type Action, type Firing } from '../lib/firing'
 import type { Forecast } from '../lib/forecast'
-import type { NodeReminder } from '../lib/reminders'
+import type { NodeReminder, StokeReminder } from '../lib/reminders'
 import type { AiForecast, AiState } from '../useForecast'
 
 const props = defineProps<{
-  firing: Firing; reminders: NodeReminder[]; busy: boolean; message?: string; fanMessage?: string
+  firing: Firing; reminders: NodeReminder[]; stoke?: StokeReminder; busy: boolean; message?: string; fanMessage?: string
   localForecast?: Forecast; ai?: AiForecast; aiState: AiState; aiUpdatedAt?: number; aiError?: string
 }>()
 const emit = defineEmits<{ record: [action: Action, reset?: () => void]; dismissReminders: [] }>()
@@ -46,9 +47,11 @@ function recordVoltage(value: number) {
 
 <template>
   <section class="recorder" aria-label="窑边记录">
+    <LastWood :entries="firing.entries" />
     <TemperaturePad :busy="busy" :last="latest(firing, 'temperature')?.value"
       @submit="(value, reset) => $emit('record', { kind: 'temperature', value }, reset)" />
-    <FiringReminders :firing="firing" :forecast="localForecast" :reminders="reminders" @dismiss="emit('dismissReminders')" />
+    <FiringReminders :firing="firing" :forecast="localForecast" :reminders="reminders" :stoke="stoke"
+      @dismiss="emit('dismissReminders')" />
     <div class="quick">
       <button :disabled="busy" class="wood" @click="$emit('record', { kind: 'wood' })"><FiringGlyph kind="wood" /> 添柴</button>
       <button v-for="value in (['开', '关'] as const)" :key="value" :disabled="busy" :aria-pressed="damper === value"

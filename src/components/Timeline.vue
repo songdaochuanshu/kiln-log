@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
 import { PencilLine, Plus } from 'lucide-vue-next'
-import { clock, describe, ignitionEntry, localDate, type Action, type Entry, type Firing } from '../lib/firing'
+import { clock, describe, ignitionEntry, localDate, timelineEntries, type Action, type Entry, type Firing } from '../lib/firing'
 import FiringGlyph from './FiringGlyph.vue'
 import EntryEditor from './EntryEditor.vue'
 
@@ -12,8 +12,25 @@ const emit = defineEmits<{
 }>()
 const editing = shallowRef<Entry>()
 const backfilling = ref(false)
-const count = ref(30)
-const recent = computed(() => props.firing.entries.slice(-count.value).reverse())
+const PAGE_SIZE = 30
+const count = ref(PAGE_SIZE)
+const operationsOnly = ref(false)
+const preference = 'kiln-log:timeline-filter'
+try {
+  operationsOnly.value = localStorage.getItem(preference) === 'operations'
+} catch { /* Keep the default when storage is blocked. */ }
+
+const filtered = computed(() => timelineEntries(props.firing.entries, operationsOnly.value))
+const recent = computed(() => filtered.value.slice(-count.value).reverse())
+
+function setFilter(onlyOperations: boolean) {
+  if (operationsOnly.value === onlyOperations) return
+  operationsOnly.value = onlyOperations
+  count.value = PAGE_SIZE
+  try {
+    localStorage.setItem(preference, onlyOperations ? 'operations' : 'all')
+  } catch { /* Keep the selection for this session. */ }
+}
 
 function save(replacement: Entry | null) {
   if (editing.value) emit('revise', editing.value, replacement, () => { editing.value = undefined })
@@ -33,12 +50,18 @@ function insert(action: Action, at: number) {
         <Plus :size="17" />补记一笔
       </button>
     </div>
+    <div class="filters" role="group" aria-label="筛选烧制记录">
+      <button type="button" :aria-pressed="!operationsOnly" @click="setFilter(false)">全部</button>
+      <button type="button" :aria-pressed="operationsOnly" @click="setFilter(true)">只看操作</button>
+    </div>
     <div v-if="!recent.length" class="empty">
-      <template v-if="recording">点「点火」或记下窑温，时间会自动填好。点一笔记录就能修改。</template>
+      <template v-if="operationsOnly">这窑还没有操作记录。</template>
+      <template v-else-if="recording">点「点火」或记下窑温，时间会自动填好。点一笔记录就能修改。</template>
       <template v-else>这窑还没有记录。<a class="quiet" :href="'#record/' + firing.id">去记第一笔</a></template>
     </div>
     <ol v-else>
-      <li v-for="entry in recent" :key="entry.id" :class="{ fresh: entry.id === recordedId }">
+      <li v-for="entry in recent" :key="entry.id"
+        :class="{ fresh: entry.id === recordedId, 'temperature-row': entry.kind === 'temperature' }">
         <button class="event" aria-haspopup="dialog" @click="editing = entry">
           <time :datetime="new Date(entry.at).toISOString()">
             <small v-if="localDate(entry.at) !== firing.date">{{ localDate(entry.at) }}</small>
@@ -52,7 +75,7 @@ function insert(action: Action, at: number) {
         </button>
       </li>
     </ol>
-    <button v-if="recent.length < firing.entries.length" @click="count += 30">加载更早记录</button>
+    <button v-if="recent.length < filtered.length" @click="count += PAGE_SIZE">加载更早记录</button>
     <EntryEditor v-if="editing" :entry="editing" :firing-date="firing.date" :busy="busy" :error="error"
       @save="save" @close="editing = undefined" />
     <EntryEditor v-if="backfilling" :firing-date="firing.date" :busy="busy" :error="error"
@@ -67,6 +90,9 @@ function insert(action: Action, at: number) {
 .timeline-heading [role=status] { order: 1; flex-basis: 100%; }
 .timeline-heading [role=status]:empty { display: none; }
 .timeline-heading .backfill { width: auto; padding-inline: 12px; }
+.filters { display: flex; gap: 8px; margin-bottom: 12px; }
+.filters button { width: auto; min-height: 44px; }
+.filters button[aria-pressed="true"] { background: var(--celadon); color: var(--glaze); border-color: var(--glaze); }
 [role=status] { color: var(--ember); }
 ol { list-style: none; padding: 0; }
 .empty a { margin: 4px; color: var(--ember); }
@@ -103,6 +129,8 @@ li:first-child .marker::before, li:last-child .marker::after { display: none; }
   position: relative; border: none; justify-content: start; min-height: 62px; padding: 0; background: transparent;
   text-align: left; white-space: normal; gap: 12px;
 }
+.temperature-row:has(+ .temperature-row) .event,
+.temperature-row + .temperature-row .event { min-height: 44px; }
 .edit { flex: none; margin-left: auto; color: var(--muted); }
 time { font: 15px var(--meter); color: var(--muted); flex: 0 0 88px; }
 time small { display: block; font-size: 12px; }

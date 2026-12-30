@@ -16,6 +16,48 @@ export interface NodeReminder {
   actions: string[]
 }
 
+export interface StokeReminder {
+  temperature: number
+  previousTemperature: number
+  comparisonMs: number
+}
+
+export type RecordSource = 'live' | 'backfill'
+
+const MINUTE_MS = 60_000
+const STOKE = {
+  minimumComparisonMs: 45_000,
+  maximumComparisonMs: 3 * MINUTE_MS,
+  woodAndDoorQuietMs: 10 * MINUTE_MS,
+  fanAndDamperQuietMs: 5 * MINUTE_MS,
+  cooldownMs: 5 * MINUTE_MS,
+  coneCheckTemperature: 1220,
+}
+
+export function stokeReminder(firing: Firing, entry: Entry, source: RecordSource): StokeReminder | undefined {
+  if (source !== 'live' || entry.kind !== 'temperature' || entry.value >= STOKE.coneCheckTemperature) return
+  if (firing.stokeRemindedAt !== undefined && entry.at - firing.stokeRemindedAt < STOKE.cooldownMs) return
+
+  let previous: Extract<Entry, { kind: 'temperature' }> | undefined
+  for (const past of firing.entries) {
+    const age = entry.at - past.at
+    if (age < 0) continue
+    if (past.kind === 'wood' || (past.kind === 'door' && past.value === '关闭')) {
+      if (age < STOKE.woodAndDoorQuietMs) return
+    }
+    if (past.kind === 'fan' || past.kind === 'damper') {
+      if (age < STOKE.fanAndDamperQuietMs) return
+    }
+    if (past.kind !== 'temperature') continue
+    // Once this firing reaches the cone-check stage, a later dip should not prompt more wood.
+    if (past.value >= STOKE.coneCheckTemperature) return
+    if (age >= STOKE.minimumComparisonMs && age <= STOKE.maximumComparisonMs
+      && (!previous || past.at >= previous.at)) previous = past
+  }
+  if (!previous || entry.value > previous.value) return
+  return { temperature: entry.value, previousTemperature: previous.value, comparisonMs: entry.at - previous.at }
+}
+
 const doorClosed = (entries: Entry[]) => entries.some(entry => entry.kind === 'door' && entry.value === '关闭')
 const damperClosed = (entries: Entry[]) => entries.some(entry => entry.kind === 'damper' && entry.value === '关')
 const damperOpen = (entries: Entry[]) => entries.filter(entry => entry.kind === 'damper').at(-1)?.value === '开'
@@ -58,7 +100,7 @@ function pendingNodes(firing: Firing, at: number) {
   return { lastTemperature, nodes }
 }
 
-export function temperatureReminders(firing: Firing, entry: Entry, source: 'live' | 'backfill'): NodeReminder[] {
+export function temperatureReminders(firing: Firing, entry: Entry, source: RecordSource): NodeReminder[] {
   if (source !== 'live' || entry.kind !== 'temperature') return []
   const { lastTemperature, nodes } = pendingNodes(firing, entry.at)
   if (lastTemperature === undefined) return []

@@ -16,6 +16,7 @@ export interface Firing {
   started: number
   entries: Entry[]
   remindedNodes?: number[]
+  stokeRemindedAt?: number
 }
 
 export const labels = {
@@ -54,6 +55,19 @@ export function latest<K extends Entry['kind']>(firing: Firing, kind: K) {
     const entry = firing.entries[i]
     if (entry.kind === kind) return entry as Extract<Entry, { kind: K }>
   }
+}
+
+export function lastWoodTime(entries: Entry[], now: number) {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]
+    if (entry.kind === 'wood' && entry.at <= now) {
+      return { at: entry.at, minutesAgo: Math.floor((now - entry.at) / 60_000) }
+    }
+  }
+}
+
+export function timelineEntries(entries: Entry[], operationsOnly: boolean) {
+  return operationsOnly ? entries.filter(entry => entry.kind !== 'temperature') : entries
 }
 
 export function ignitionEntry(entries: Entry[]) {

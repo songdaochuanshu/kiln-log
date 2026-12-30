@@ -18,6 +18,8 @@ Live: https://kiln-log.pages.dev
 - **AI temperature forecast**: once there is a temperature reading, saving any entry, including ignition, wood, voltage, damper and kiln door changes, automatically requests a fresh Agnes forecast. Adding a past entry, editing or deleting also refreshes it. Opening a firing whose last recorded event is more than 60 minutes old skips the request. The on-device model takes over while waiting, offline, or when the API fails. It needs enough readings or comparable firing history to estimate a trend.
 - **Temperature reminders** for the half-size horseshoe kiln: close the door around 500°C after drying it ajar, set the fan to 120 V at 650°C, close the damper in stages at 670°C, 876°C and 1000°C, and raise the fan to 200 V at 1000°C. Check the cones often at 1220°C as the glaze begins to mature. At 1240°C, hold the fire and open the damper. Use the cones to decide when to stop firing.
 - A live reading that crosses a threshold from below shows a dismissible banner and vibrates once where supported. Each threshold alerts once per firing. The recorder previews the next applicable threshold and estimates time from the on-device model when its heating rate is positive. Backfilling and editing never trigger a banner. An earlier door or damper closure or a recorded fan voltage at or above the target clears that action. The 1240°C opening cue is skipped if the latest damper setting is open.
+- **Add-wood reminder**. A live reading at or below the most recent reading from 45 seconds to 3 minutes earlier shows a temperature comparison in the reminder banner. Tap 「知道了」 to dismiss it. The reminder waits 10 minutes after adding wood or closing the kiln door, and 5 minutes after a fan or damper change. It stops once the firing reaches 1220°C. Each firing saves its 5-minute reminder cooldown locally and in JSON backups. Logging a subsequent wood addition resets the cooldown, and reloading does not show the same reminder again.
+- The top of the recorder shows the latest wood addition's local time and minutes ago, updated every 30 seconds, or 「还没记添柴」 before any wood is logged. The timeline defaults to 「全部」 (All). Choose 「只看操作」 (Actions only) to hide temperature readings. The browser remembers the filter.
 - **Firing curves**: the ignition marker sets elapsed time zero for each firing, including comparisons. If a firing has no ignition entry, the curve starts at the earlier of creation and its first entry.
 - **Export**: long-image and CSV export of a firing, plus JSON backup of all firings. Restore adds missing firings and skips existing IDs
 
@@ -36,7 +38,7 @@ npm run typecheck
 npm run build   # output in dist/
 ```
 
-Vite serves the frontend locally. The on-device forecast is available whenever there is enough data. Run `node --test scripts/check-forecast.mjs` for the forecast and simulated Agnes endpoint, and `node --test scripts/check-reminders.mjs` for threshold reminders.
+Vite serves the frontend locally. The on-device forecast is available whenever there is enough data. Run `node --test scripts/check-forecast.mjs` for the forecast and simulated Agnes endpoint, and `node --test scripts/check-reminders.mjs` for threshold reminders, add-wood reminders and timeline behavior.
 
 ## License
 

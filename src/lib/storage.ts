@@ -1,6 +1,6 @@
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb'
 import { ignitionEntry, sameEntry, type Entry, type Firing } from './firing'
-import { temperatureReminders, type NodeReminder } from './reminders'
+import { stokeReminder, temperatureReminders, type NodeReminder, type RecordSource, type StokeReminder } from './reminders'
 
 interface KilnDB extends DBSchema {
   firings: { key: string; value: Firing }
@@ -95,17 +95,23 @@ function writeEntries(id: string, change: (firing: Firing) => void) {
   })
 }
 
-export async function append(id: string, entry: Entry, source: 'live' | 'backfill') {
+export async function append(id: string, entry: Entry, source: RecordSource) {
   let reminders: NodeReminder[] = []
+  let stoke: StokeReminder | undefined
   const firing = await writeEntries(id, firing => {
     if (entry.kind === 'ignition' && ignitionEntry(firing.entries)) throw new Error('这窑已点火，可在时间线修改点火时间。')
     reminders = temperatureReminders(firing, entry, source)
     if (reminders.length) {
       firing.remindedNodes = [...(firing.remindedNodes ?? []), ...reminders.map(node => node.temperature)]
     }
+    stoke = stokeReminder(firing, entry, source)
+    if (stoke) firing.stokeRemindedAt = entry.at
+    if (entry.kind === 'wood' && firing.stokeRemindedAt !== undefined && entry.at >= firing.stokeRemindedAt) {
+      delete firing.stokeRemindedAt
+    }
     firing.entries.push(entry)
   })
-  return { firing, reminders }
+  return { firing, reminders, stoke }
 }
 
 export function reviseEntry(id: string, original: Entry, replacement: Entry | null) {
