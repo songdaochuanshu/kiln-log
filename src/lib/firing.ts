@@ -11,6 +11,8 @@ type LegacyFan = { kind: 'fan'; value: number; mode?: undefined }
 export type Entry = (Action | LegacyFan) & { id: string; at: number }
 export interface Firing {
   id: string
+  updatedAt?: number
+  deleted?: false
   name: string
   date: string
   started: number
