@@ -118,12 +118,12 @@ const TEMPERATURE_NODES: readonly TemperatureNode[] = [
   { temperature: 670, actions: [{ text: '合闸板（第一次）' }] },
   { temperature: 876, actions: [{ text: '再合闸板（第二次）' }] },
   {
-    temperature: 1000,
+    temperature: 1020,
     actions: [
-      { text: '风机推到 200V' },
+      { text: '还原：合闸板（第三次），往里合一点' },
+      { text: '风机调到 200V' },
     ],
   },
-  { temperature: 1020, actions: [{ text: '还原：合闸板（第三次），往里合一点' }] },
   { temperature: 1220, actions: [{ text: '釉开始成熟，勤看火照' }] },
   {
     temperature: 1240,
