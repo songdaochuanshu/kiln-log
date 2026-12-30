@@ -20,7 +20,7 @@ const props = defineProps<{
   localForecast?: Forecast; ai?: AiForecast; aiState: AiState; aiUpdatedAt?: number; aiError?: string
 }>()
 const emit = defineEmits<{
-  record: [action: Action, reset?: () => void, calibration?: import('../lib/firing').Calibration]; dismissReminders: []; dismissMissedWood: []; backfillMissedWood: []
+  record: [action: Action, reset?: () => void, usedPrediction?: boolean]; dismissReminders: []; dismissMissedWood: []; backfillMissedWood: []
 }>()
 const fan = computed(() => latest(props.firing, 'fan'))
 const currentVoltage = computed(() => fan.value && !legacyFan(fan.value) ? fan.value.value : undefined)
@@ -57,11 +57,8 @@ function recordVoltage(value: number) {
   <section class="recorder" aria-label="窑边记录">
     <LastWood :last-wood="lastWood" :cycles="cycles" />
     <TemperaturePad :busy="busy" :last="latest(firing, 'temperature')?.value"
-      :predicted="localForecast?.status === 'ready' && !localForecast.stale ? Math.round(localForecast.current) : undefined"
-      @submit="(value, reset, used) => $emit('record', { kind: 'temperature', value }, reset,
-        localForecast?.status === 'ready' && !localForecast.stale
-          ? { at: Date.now(), predicted: Math.round(localForecast.current), actual: value, used }
-          : undefined)" />
+      :predicted="localForecast?.status === 'ready' && !localForecast.stale ? localForecast.current : undefined"
+      @submit="(value, reset, used) => emit('record', { kind: 'temperature', value }, reset, used)" />
     <FiringReminders :firing="firing" :forecast="localForecast" :reminders="reminders" :stoke="stoke"
       :missed-wood="missedWood" :busy="busy" :wood-prediction="cycles.prediction" @dismiss="emit('dismissReminders')"
       @dismiss-missed-wood="emit('dismissMissedWood')" @backfill-missed-wood="emit('backfillMissedWood')" />
