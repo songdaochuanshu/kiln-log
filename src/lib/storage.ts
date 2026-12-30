@@ -153,7 +153,7 @@ function writeEntries(id: string, change: (firing: Firing) => void) {
   })
 }
 
-export async function append(id: string, entry: Entry, source: RecordSource) {
+export async function append(id: string, entry: Entry, source: RecordSource, calibration?: import('./firing').Calibration) {
   let reminders: NodeReminder[] = []
   let stoke: StokeReminder | undefined
   let missedWood: MissedWoodReminder | undefined
@@ -169,6 +169,9 @@ export async function append(id: string, entry: Entry, source: RecordSource) {
     if (stoke) firing.stokeRemindedAt = entry.at
     if (entry.kind === 'wood' && firing.stokeRemindedAt !== undefined && entry.at >= firing.stokeRemindedAt) {
       delete firing.stokeRemindedAt
+    }
+    if (calibration && entry.kind === 'temperature') {
+      firing.calibrations = [...(firing.calibrations ?? []), calibration].slice(-200)
     }
     firing.entries.push(entry)
   })

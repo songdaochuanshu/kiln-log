@@ -106,12 +106,12 @@ export function useLog() {
     }
   }
 
-  function record(action: Action, onSaved?: () => void) {
+  function record(action: Action, onSaved?: () => void, calibration?: import('./lib/firing').Calibration) {
     const firing = active.value
     if (!firing || !recording.value || saving.value) return
     const entry = { ...action, id: newId(), at: Date.now() }
     return save(async () => {
-      const result = await append(firing.id, entry, 'live')
+      const result = await append(firing.id, entry, 'live', calibration)
       replaceFiring(result.firing)
       onSaved?.()
       if (active.value?.id !== firing.id || !recording.value) return

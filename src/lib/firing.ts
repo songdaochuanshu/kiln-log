@@ -23,6 +23,14 @@ export interface Firing {
   stokeRemindedAt?: number
   missedWoodAskedAt?: number
   forecastSnapshots?: ForecastSnapshot[]
+  calibrations?: Calibration[]
+}
+
+export interface Calibration {
+  at: number
+  predicted: number
+  actual: number
+  used: boolean
 }
 
 export const LATE_FIRE_TEMPERATURE = 1000

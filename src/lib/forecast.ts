@@ -274,12 +274,26 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
     }
     return slope / nowFactor * area
   }
+  // Auto-calibration: every recorded temperature is compared with what was
+  // predicted for that moment (tapped or not); the recent average error
+  // shifts the whole centre line so the next prediction self-corrects.
+  const calibrationOffset = (() => {
+    const samples = (firing.calibrations ?? []).slice(-12)
+    if (!samples.length) return 0
+    let weight = 0, sum = 0
+    samples.forEach((sample, index) => {
+      const w = index + 1
+      weight += w
+      sum += w * (sample.actual - sample.predicted)
+    })
+    return clamp(sum / weight, -30, 30)
+  })()
   const centreAt = (minutes: number) => {
     const fromReading = effectiveGap + minutes
     const offset = effects.reduce(
       (sum, effect) => sum + effect.offset((anchorAt - effect.at) / MINUTE + minutes), 0,
     )
-    return clamp(last.value + decayedRise(fromReading) + offset - measuredOffset, 0, 2000)
+    return clamp(last.value + decayedRise(fromReading) + offset - measuredOffset + calibrationOffset, 0, 2000)
   }
 
   const baseHalf = 5 + Math.min(18, trend.spread)

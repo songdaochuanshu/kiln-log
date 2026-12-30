@@ -55,6 +55,10 @@ export function validFiring(firing: Firing) {
   if (firing.missedWoodAskedAt !== undefined && !validTime(firing.missedWoodAskedAt)) return false
   const snapshots = firing.forecastSnapshots
   if (snapshots !== undefined && (!Array.isArray(snapshots) || !snapshots.every(validSnapshot))) return false
+  const calibrations = firing.calibrations
+  if (calibrations !== undefined && (!Array.isArray(calibrations) || !calibrations.every(c =>
+    c && validTime(c.at) && Number.isFinite(c.predicted) && c.predicted >= 0 && c.predicted <= 2000 &&
+    Number.isInteger(c.actual) && c.actual >= 0 && c.actual <= 2000 && typeof c.used === 'boolean'))) return false
   const date = new Date(firing.date)
   return date.getUTCFullYear() > 0 && date.toISOString().slice(0, 10) === firing.date &&
     Array.isArray(firing.entries) && firing.entries.every(validEntry) && uniqueIds(firing.entries)

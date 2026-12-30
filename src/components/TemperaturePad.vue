@@ -5,9 +5,10 @@ import RollingDigits from './RollingDigits.vue'
 import FiringGlyph from './FiringGlyph.vue'
 
 const props = defineProps<{ last?: number; busy: boolean; predicted?: number }>()
-const emit = defineEmits<{ submit: [value: number, reset: () => void] }>()
+const emit = defineEmits<{ submit: [value: number, reset: () => void, usedPredicted: boolean] }>()
 const digits = ref('')
 const expanded = ref(false)
+const usedPredicted = ref(false)
 const invalid = computed(() => digits.value !== '' &&
   (!/^\d{1,4}$/.test(digits.value) || Number(digits.value) > 2000))
 
@@ -29,8 +30,9 @@ function submit() {
     if (digits.value === input) {
       digits.value = ''
       expanded.value = false
+      usedPredicted.value = false
     }
-  })
+  }, usedPredicted.value)
 }
 </script>
 
@@ -41,7 +43,7 @@ function submit() {
       <small v-if="last === undefined && predicted === undefined">点读数输入，或选常用温度</small>
       <span class="row-actions">
         <button v-if="predicted !== undefined" type="button" class="reuse predicted"
-          :aria-label="'使用预测温度 ' + predicted + ' 摄氏度'" @click="digits = String(predicted)">
+          :aria-label="'使用预测温度 ' + predicted + ' 摄氏度'" @click="digits = String(predicted); usedPredicted = true">
           预测 <RollingDigits :digits="String(predicted)" /> °C · 点用
         </button>
         <button v-if="last !== undefined" type="button" class="reuse" :aria-label="'沿用上次 ' + last + ' 摄氏度'" @click="digits = String(last)">

@@ -6,6 +6,14 @@ import { verifyForecasts } from '../lib/forecastVerification'
 const props = defineProps<{ firing: Firing; now: number }>()
 const summary = computed(() => verifyForecasts(props.firing.forecastSnapshots ?? [], props.firing.entries, props.now))
 const latest = computed(() => summary.value.latest)
+const calibration = computed(() => props.firing.calibrations?.at(-1))
+const calibrationOffset = computed(() => {
+  const samples = (props.firing.calibrations ?? []).slice(-12)
+  if (!samples.length) return 0
+  let weight = 0, sum = 0
+  samples.forEach((sample, index) => { const w = index + 1; weight += w; sum += w * (sample.actual - sample.predicted) })
+  return Math.max(-30, Math.min(30, sum / weight))
+})
 
 function deviation(value: number) {
   const rounded = Math.round(value * 10) / 10
@@ -24,6 +32,11 @@ function deviation(value: number) {
     <p v-else-if="summary.waitingMinutes !== undefined">校验中，还差 {{ summary.waitingMinutes }} 分钟</p>
     <p v-else-if="firing.forecastSnapshots?.length">到期点附近没有测温，暂无法校验。</p>
     <p v-else>还没有预测快照。</p>
+    <p v-if="calibration">
+      上次记录：预测 {{ calibration.predicted }}℃，实际 {{ calibration.actual }}℃，
+      差 {{ deviation(calibration.actual - calibration.predicted) }}（{{ calibration.used ? '用了预测' : '没用预测' }}），
+      已自动修正 {{ deviation(calibrationOffset) }}
+    </p>
     <p v-if="summary.count" class="totals">
       本场校验 {{ summary.count }} 次 · 命中率 {{ Math.round(summary.hits * 100 / summary.count) }}% · 平均偏差 {{ deviation(summary.averageError) }}
     </p>
