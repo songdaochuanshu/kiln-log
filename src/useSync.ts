@@ -159,6 +159,10 @@ export function useSync(ready: Ref<boolean>, updateFirings: (firings: Firing[]) 
   }
 
   watch(ready, isReady => { if (isReady) void run(false) })
+  // Near-real-time: pull other devices' records every 15s while visible.
+  const poll = window.setInterval(() => {
+    if (enabled.value && document.visibilityState === 'visible') void run(false)
+  }, 15000)
   onMounted(() => {
     window.addEventListener('online', online)
     window.addEventListener('offline', offline)
@@ -167,6 +171,7 @@ export function useSync(ready: Ref<boolean>, updateFirings: (firings: Firing[]) 
     window.removeEventListener('online', online)
     window.removeEventListener('offline', offline)
     window.clearTimeout(timer)
+    window.clearInterval(poll)
     request?.abort()
     request = undefined
   })
