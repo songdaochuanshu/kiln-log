@@ -3,10 +3,27 @@ const prefix = 'kiln-log:' + scope + ':'
 const current = prefix + '__VERSION__'
 const files = __FILES__.map(path => new URL(path, scope).href)
 
+// Cloudflare Pages 308-redirects /index.html to /. Caching that followed
+// response stores a redirected response, and Safari refuses it for
+// navigations ("Response served by service worker has redirections").
+// Re-wrap redirected responses so the cached copy is a plain 200.
+async function clean(response) {
+  if (!response.redirected) return response
+  return new Response(await response.blob(), {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  })
+}
+
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(current).then(cache =>
-    cache.addAll(files.map(url => new Request(url, { cache: 'reload' })))
-  ))
+  event.waitUntil(caches.open(current).then(cache => Promise.all(
+    files.map(async url => {
+      const response = await fetch(new Request(url, { cache: 'reload' }))
+      if (!response.ok) throw new Error('precache failed: ' + url)
+      await cache.put(url, await clean(response))
+    })
+  )))
 })
 
 self.addEventListener('activate', event => {
@@ -40,5 +57,5 @@ self.addEventListener('fetch', event => {
   if (!files.includes(path)) return
   event.respondWith(caches.match(path, { cacheName: current })
     .catch(() => undefined)
-    .then(response => response || fetch(event.request)))
+    .then(async response => response ? clean(response) : fetch(event.request)))
 })

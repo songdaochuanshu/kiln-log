@@ -25,8 +25,9 @@ export function exportCsv(firing: Firing) {
     firing.name, firing.date, localDate(entry.at), clock(entry.at), entry.at,
     legacyFan(entry) ? describe(entry) : labels[entry.kind], entry.kind === 'temperature' ? entry.value : '',
     entry.kind === 'fan' && !legacyFan(entry) ? entry.value : '', entry.kind === 'damper' ? entry.value : '',
+    entry.kind === 'door' ? entry.value : '',
   ].map(quote).join(','))
-  rows.unshift('烧制名称,烧制日期,本地日期,本地时间,时间戳(ms),事件,温度(°C),风机电压(V),闸板')
+  rows.unshift('烧制名称,烧制日期,本地日期,本地时间,时间戳(ms),事件,温度(°C),风机电压(V),闸板,窑门')
   download(new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }), filename(firing) + '.csv')
 }
 
@@ -59,10 +60,10 @@ export async function poster(firing: Firing, other?: Firing) {
   drawCurve(ctx, 410, 282, firing, other)
   ctx.restore()
   text('●  窑温', 38, 577, 17, colors.temperature)
-  const kinds = ['wood', 'fan', 'damper'] as const
+  const kinds = ['wood', 'fan', 'damper', 'door'] as const
   kinds.forEach((kind, i) => {
-    marker(ctx, kind, 162 + i * 118, 571, 8)
-    text(kind === 'fan' ? '风机' : labels[kind], 178 + i * 118, 577, 17, colors[kind])
+    marker(ctx, kind, 140 + i * 96, 571, 8)
+    text(kind === 'fan' ? '风机' : labels[kind], 156 + i * 96, 577, 17, colors[kind])
   })
   text(other ? '虚线对比  ' + other.date + '  ' + other.name : '从新建时或更早的首笔记录起计时', 36, 616, 16, colors.muted)
   text('测温区间外的操作标在时间轴上', 36, 644, 16, colors.muted)

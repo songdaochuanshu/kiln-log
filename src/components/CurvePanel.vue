@@ -2,11 +2,14 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import RollingDigits from './RollingDigits.vue'
 import CurveFlare from './CurveFlare.vue'
-import { colors, drawCurve } from '../lib/curve'
+import { colors, drawCurve, type ChartForecast } from '../lib/curve'
 import { latest, peak, type Firing } from '../lib/firing'
 import ExportActions from './ExportActions.vue'
 
-const props = defineProps<{ firing: Firing; recordedId?: string; others: Firing[]; busy: boolean }>()
+const props = defineProps<{
+  firing: Firing; recordedId?: string; others: Firing[]; busy: boolean
+  forecast?: ChartForecast; forecastSource?: string
+}>()
 const emit = defineEmits<{ error: [message: string] }>()
 const canvas = ref<HTMLCanvasElement>()
 const tip = ref<ReturnType<typeof drawCurve>>()
@@ -25,7 +28,7 @@ function draw() {
   el.width = el.clientWidth * ratio
   el.height = el.clientHeight * ratio
   ctx.scale(ratio, ratio)
-  tip.value = drawCurve(ctx, el.clientWidth, el.clientHeight, props.firing, other.value)
+  tip.value = drawCurve(ctx, el.clientWidth, el.clientHeight, props.firing, other.value, props.forecast)
 }
 
 onMounted(() => {
@@ -33,7 +36,7 @@ onMounted(() => {
   if (canvas.value) observer.observe(canvas.value)
 })
 onUnmounted(() => observer.disconnect())
-watch([() => props.firing, other], draw, { flush: 'post' })
+watch([() => props.firing, other, () => props.forecast], draw, { flush: 'post' })
 </script>
 
 <template>
@@ -61,7 +64,9 @@ watch([() => props.firing, other], draw, { flush: 'post' })
         <span :style="{ color: colors.wood }">▲ 添柴</span>
         <span :style="{ color: colors.fan }">■ 风机</span>
         <span :style="{ color: colors.damper }">◆ 闸板</span>
+        <span :style="{ color: colors.door }">○ 窑门</span>
         <span v-if="other" :style="{ color: colors.compare }">┄ 历史</span>
+        <span v-if="forecast" :style="{ color: colors.forecast }">┄ {{ forecastSource }}预测</span>
       </div>
     </div>
     <small>从新建时或更早的首笔记录起计时。测温区间外的操作标在时间轴上。</small>

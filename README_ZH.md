@@ -4,16 +4,18 @@
 
 [English](#english)
 
-一款在柴窑边单手操作的中文记录工具。用 Vue 3、TypeScript 和 Vite 开发，静态文件即可运行。无需账号、后端或追踪服务。
+一款在柴窑边单手操作的中文记录工具。用 Vue 3、TypeScript 和 Vite 开发，记录保存在本机，无需账号或追踪服务。在线预测由 Cloudflare Pages Function 调用 Agnes。
 
 ## 窑边怎么用
 
 1. 填入烧制名称和日期，点「开始记录」。首页按最近记录时间排列历次烧制，可查看、继续记录或确认删除。
-2. 点窑温读数打开大数字键盘，也可以选常用温度或点「沿用上次」填入读数。±10、±50 从输入值开始调整，输入为空时沿用上次温度，首次从 0 开始。点「记录温度」保存 0–2000 °C 的整数读数。
-3. 添柴、闸板开关均可单击记录。风机按调速器输出电压记录，范围为 0–220V。精简版可点预设或输入整数。模拟版先开电源。点数字选 20V 整刻度，点小刻度选 5V 整刻度。有读数时抓住旋钮可从当前值按 1V 微调，松手记录一笔。拨到关记 0V，单独开机不记。看到「已保存」或「已记录」后再离开页面。
+2. 点窑温读数打开大数字键盘，也可以选常用温度或点「沿用上次」填入读数。粗档为 ±10、±50，细档为 ±1、±2、±5。步进从输入值开始累加，输入为空时沿用上次温度，首次从 0 开始。点「记录温度」保存 0–2000 °C 的整数读数。
+3. 添柴、闸板开关均可单击记录。点火排湿时可点「窑门留缝」，关门时点「关窑门」。两种动作都标到温度曲线上。风机按调速器输出电压记录，范围为 0–220V。精简版可点预设或输入整数。模拟版先开电源。点数字选 20V 整刻度，点小刻度选 5V 整刻度。有读数时抓住旋钮可从当前值按 1V 微调，松手记录一笔。拨到关记 0V，单独开机不记。看到「已保存」或「已记录」后再离开页面。
 4. 点时间线中的记录可改温度、电压、本地日期和时分秒，也可在添柴、闸板开、闸板关之间切换。删除单条需确认。跨日修改仍归入原烧制。
-5. 温度曲线从新建时或更早的首笔记录起计时，可选另一窑叠加对比。两次测温之间的动作标在连线上，区间外标在时间轴上。动作标记不代表测温值。
-6. CSV 包含本次所有事件、当地日期时间和毫秒时间戳。PNG 长图包含完整曲线、所选对比曲线及最近 18 笔记录。支持文件分享的设备可直接分享，否则可保存图片。
+5. 漏记时，在时间线点「补记一笔」。默认是 15 分钟前添柴，也可选闸板开关、窑门留缝或关闭、温度或风机电压。选 5／15／30／60 分钟前，或手动填本地日期和时分秒，保存后按时间插回该次烧制。
+6. 有测温后，每保存一笔温度、添柴、风机电压、闸板或窑门记录，都会自动请求 Agnes 预测。补记、修改和删除也会刷新预测。打开最后一笔超过 60 分钟的烧制时，跳过请求。等待、离线或接口失败时使用本机模型。测温和历史参考不足时，页面会说明无法估算趋势。
+7. 温度曲线从新建时或更早的首笔记录起计时，可选另一窑叠加对比。两次测温之间的动作标在连线上，区间外标在时间轴上。动作标记不代表测温值。
+8. CSV 包含本次所有事件、当地日期时间和毫秒时间戳。PNG 长图包含完整曲线、所选对比曲线及最近 18 笔记录。支持文件分享的设备可直接分享，否则可保存图片。
 
 ## 本地运行
 
@@ -24,7 +26,7 @@ npm ci
 npm run dev
 ```
 
-打开终端显示的本地地址。开发模式下不注册 Service Worker。要在本机体验生产版本的离线功能，可运行以下命令。
+打开终端显示的本地地址。运行 `node --test scripts/check-forecast.mjs` 可验证预测模型和模拟 Agnes 接口。开发模式下不注册 Service Worker。要在本机体验生产版本的离线功能，可运行以下命令。
 
 ```sh
 npm run build
@@ -33,11 +35,15 @@ npm run preview
 
 构建输出位于 `dist/`。使用 localhost 或 HTTPS，在有网络时首次打开，等页眉显示「离线可用」后再断网。仅有安装图标并不保证缓存已完成。
 
+## 部署到 Cloudflare Pages
+
+构建命令为 `npm run build`，输出目录为 `dist/`。Pages Function 提供同源的 `/api/forecast`。在项目的「设置 → 变量和机密」中，为需要在线预测的环境添加 `AGNES_API_KEY` **机密变量**。可选服务端变量为 `AGNES_BASE_URL`（默认 `https://apihub.agnes-ai.com/v1`）和 `AGNES_MODEL`（默认 `agnes-3.0-flash`）。
+
 ## 数据与隐私
 
 - 记录写入当前浏览器、当前站点来源下的 IndexedDB 数据库 `kiln-log`，对象仓库为 `firings`。事件时间默认取设备时钟。面板选择存入 localStorage。
 - 旧风机记录显示为「风机旧档位 0（关）」或「风机旧档位 1」至「风机旧档位 5」。CSV 在事件栏保留旧档位，电压栏留空。有实际读数时，可在编辑中点「改为电压」。
-- 同一设备上的不同浏览器、域名或端口不共享数据。没有云端同步，也不上传烧制记录。离线缓存仅保存应用文件。
+- 同一设备上的不同浏览器、域名或端口不共享数据。没有云端同步。在线预测会把当前烧制最近最多 60 笔事件和可用的本机模型数值摘要经 Pages Function 发给 Agnes。烧制名称和 ID 留在本机。离线缓存仅保存应用文件。
 - 清除站点数据、结束隐私浏览或浏览器回收存储空间可能导致记录丢失。请在首页「烧制历史」中定期点「备份全部」，将 JSON 文件另存到安全位置。
 - 「恢复备份」只接受窑温录 JSON 文件。校验并确认后，按烧制 ID 补回缺少的整窑。已有相同 ID 时会跳过，即使本机少了其中几笔也不会合并。CSV 和 PNG 仅供查阅。
 
@@ -45,14 +51,16 @@ npm run preview
 
 ## English
 
-Kiln Log is a mobile-first, Chinese-language firing journal for wood-fired kilns. Built with Vue 3, TypeScript and Vite, it runs as a static web app without accounts, a backend or analytics.
+Kiln Log is a mobile-first, Chinese-language firing journal for wood-fired kilns. Built with Vue 3, TypeScript and Vite, it stores firings locally and uses a Cloudflare Pages Function for Agnes forecasts. The app requires no account and has no analytics.
 
 ### At the kiln
 
 - Name and date a firing. Open, resume or delete past firings from the home page. Deletion requires confirmation.
-- Tap the temperature display for the keypad, use a preset or step by 10 or 50 °C. Steps use the last reading when the field is empty, starting at zero for a new firing. Save whole degrees from 0 to 2000 °C.
-- Tap to log wood or damper actions. Record fan output from 0 to 220 V using a preset, a custom integer, or the simulated dial. Release the dial to save once. Switching off records 0 V. After switching on, select the voltage.
+- Tap the temperature display for the keypad, use a preset or step by 1, 2, 5, 10 or 50 °C. Steps use the last reading when the field is empty, starting at zero for a new firing. Save whole degrees from 0 to 2000 °C.
+- Tap to log wood, damper or kiln door actions. Record the door ajar for ignition and drying, then record when you close it. Record fan output from 0 to 220 V using a preset, a custom integer, or the simulated dial. Release the dial to save once. Switching off records 0 V. After switching on, select the voltage.
 - Tap any timeline row to correct a reading, action or local date and time, or confirm deletion. Events stay with their firing across dates.
+- Choose 「补记一笔」 to enter a missed event. Wood added 15 minutes ago is selected by default. The other shortcuts are 5, 30 and 60 minutes ago. You can enter a local date and time down to the second.
+- After the first temperature reading, saving, backfilling, editing or deleting an event requests a forecast from Agnes. Opening a firing whose latest event is over 60 minutes old skips the request. When offline or waiting for Agnes, or if the request fails, the on-device model estimates the trend when enough data is available.
 - The Canvas chart starts each firing at creation or its earliest event, whichever came first. Actions between readings sit on the line. Actions outside that interval sit on the time axis. Neither creates an extra temperature reading.
 - Export every event as CSV with local dates, times and epoch milliseconds. The PNG includes the full chart, optional comparison and latest 18 events. Save it or use native file sharing where supported.
 
@@ -74,11 +82,15 @@ npm run preview
 
 Static output goes to `dist/`. Use localhost or HTTPS. Open the app online once and let the service worker cache the app files before going offline.
 
+### Deploy to Cloudflare Pages
+
+Build with `npm run build` and publish `dist/`. In the Pages project's **Settings → Variables and Secrets**, set `AGNES_API_KEY` as a secret for environments that need AI forecasts. Optional variables are `AGNES_BASE_URL` (default `https://apihub.agnes-ai.com/v1`) and `AGNES_MODEL` (default `agnes-3.0-flash`).
+
 ### Storage and privacy
 
 The browser stores committed firings in IndexedDB, in the `firings` store of the `kiln-log` database. Events default to the device clock. The panel preference uses localStorage. Legacy fan levels 0–5 appear in the CSV event field with voltage left blank. Level 0 means off.
 
-Data stays in the current browser and origin, including the port. There is no upload or cloud sync. Clearing site data, closing a private session or browser storage eviction can erase records. Use the history section to save a JSON backup of all firings. Restoring a backup adds only missing firings. It skips matching firing IDs entirely, even when individual entries differ. CSV and PNG files are for review only.
+Data stays in the current browser and origin, including the port. There is no cloud sync. Forecasting sends up to 60 events from the current firing and a numeric summary of the on-device forecast, when available, to Agnes through Cloudflare Pages. Firing names and IDs stay in the browser. Clearing site data, closing a private session or browser storage eviction can erase records. Use the history section to save a JSON backup of all firings. Restoring a backup adds only missing firings. It skips matching firing IDs entirely, even when individual entries differ. CSV and PNG files are for review only.
 
 The locally bundled title font is a subset of [Ma Shan Zheng](https://github.com/googlefonts/mashanzheng), licensed under [SIL OFL 1.1](public/Ma-Shan-Zheng-OFL.txt).
 

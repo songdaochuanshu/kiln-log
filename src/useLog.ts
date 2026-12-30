@@ -84,6 +84,20 @@ export function useLog() {
     })
   }
 
+  /** Backfill a missed entry at a past time; storage keeps entries sorted. */
+  function insert(action: Action, at: number, onSaved?: () => void) {
+    const firing = active.value
+    if (!firing || saving.value) return
+    const entry = { ...action, id: newId(), at }
+    return save(async () => {
+      replaceFiring(await append(firing.id, entry))
+      onSaved?.()
+      if (active.value?.id === firing.id) {
+        notify('timeline', '已补记 · ' + describe(entry), entry.id)
+      }
+    })
+  }
+
   function revise(original: Entry, replacement: Entry | null, onSaved: () => void) {
     const firing = active.value
     if (!firing || saving.value) return
@@ -112,5 +126,5 @@ export function useLog() {
     })
   }
 
-  return { active, recording, status, saving, firings, message, error, start, record, revise, restore, discard }
+  return { active, recording, status, saving, firings, message, error, start, record, insert, revise, restore, discard }
 }
