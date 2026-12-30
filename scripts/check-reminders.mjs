@@ -116,7 +116,7 @@ test('stoke reminders stop at 1220°C and stay off after a dip', () => {
 })
 
 test('the per-firing stoke cooldown survives backup and expires after five minutes', async () => {
-  const log = { ...firing([reading(1, 872)]), stokeRemindedAt: now - 4 * 60_000 }
+  const log = { ...firing([reading(1, 872)], []), stokeRemindedAt: now - 4 * 60_000 }
   const [restored] = readBackup(await backupFile([log]).text())
   assert.deepEqual(restored, log)
   assert.equal(stokeReminder(restored, reading(0, 871), 'live'), undefined)
