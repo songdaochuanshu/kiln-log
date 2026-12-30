@@ -19,9 +19,8 @@ const props = defineProps<{
 
 const agnes = computed(() => props.aiState === 'ready' ? props.ai : undefined)
 const points = computed(() => agnes.value?.points ?? props.local?.points ?? [])
-const nextWood = computed(() => props.lastWood ? props.woodCycles.prediction : undefined)
-const main = computed(() => nextWood.value?.temperatureAtWood ?? points.value.find(p => p.minutes === 15))
-const secondary = computed(() => nextWood.value ? points.value : points.value.filter(point => point.minutes !== 15))
+const main = computed(() => points.value.find(p => p.minutes === 15))
+const secondary = computed(() => points.value.filter(point => point.minutes !== 15))
 const forecastAnchor = computed(() => agnes.value?.anchorAt ?? (props.local?.stale ? props.local.anchorAt : undefined))
 const previousGain = computed(() => {
   const gain = props.woodCycles.previous?.gain
@@ -71,23 +70,11 @@ const basis = computed(() => {
     </div>
 
     <div class="main" aria-live="polite">
-      <p v-if="nextWood && lastWood" class="main-label">
-        <span>下次添柴 约 {{ curveClock(lastWood.at, nextWood.nextWoodAt) }}</span>
-        <span>· {{ nextWood.minutesUntilWood ? '还剩约 ' + nextWood.minutesUntilWood + ' 分钟' : '已到预计时刻' }}</span>
-      </p>
-      <p v-else-if="main" class="main-label">
+      <p v-if="main" class="main-label">
         15 分钟后<template v-if="forecastAnchor !== undefined">（从 {{ clock(forecastAnchor) }} 起）</template>
       </p>
       <strong v-if="main" class="main-range">{{ main.low }}–{{ main.high }}<span>℃</span></strong>
-      <p v-if="!nextWood" class="wood-fallback">
-        {{ woodCycles.coneCheck ? '已到看火照阶段，停火以火照为准' : '再记一轮添柴就能预测下次' }}
-      </p>
     </div>
-    <p v-if="lastWood" class="wood-history">
-      <span>上次添柴 {{ clock(lastWood.at).slice(0, 5) }}</span>
-      <span>· {{ lastWood.minutesAgo }} 分钟前</span>
-      <span v-if="previousGain !== undefined">· 上轮升 {{ previousGain }}℃</span>
-    </p>
 
     <p v-if="!local || local.status === 'need-temperature'" class="hint">
       记下第一次温度后，AI 就能开始预测；之后添柴、调风机、动闸板或窑门，每记一笔都会重新预测。
