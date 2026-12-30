@@ -37,7 +37,8 @@ export function woodCycles(entries: Entry[], now: number) {
   const readings = entries.filter((entry): entry is Reading => entry.kind === 'temperature' && entry.at <= now)
   const wood = entries.filter(entry => entry.kind === 'wood' && entry.at <= now)
   const enoughWood = wood.length >= 2
-  if (!enoughWood) return { enoughWood }
+  const coneCheck = readings.some(reading => reading.value >= CONE_CHECK_TEMPERATURE)
+  if (!enoughWood) return coneCheck ? { enoughWood, coneCheck } : { enoughWood }
 
   const cycles: WoodCycle[] = []
   let index = 0
@@ -67,8 +68,8 @@ export function woodCycles(entries: Entry[], now: number) {
 
   const previous = cycles.at(-1)
   const latest = readings.at(-1)
-  if (!baseline || !latest || now - Math.max(start, latest.at) > LIVE_WINDOW ||
-    readings.some(reading => reading.value >= CONE_CHECK_TEMPERATURE)) return { enoughWood, previous }
+  if (coneCheck) return { enoughWood, previous, coneCheck }
+  if (!baseline || !latest || now - Math.max(start, latest.at) > LIVE_WINDOW) return { enoughWood, previous }
 
   const temperature = Math.max(baseline.value, latest.value)
   const lateFire = temperature >= LATE_FIRE_TEMPERATURE
@@ -103,12 +104,18 @@ export function woodCycles(entries: Entry[], now: number) {
   const spread = Math.ceil((Math.max(...gains) - Math.min(...gains)) / 2)
   const halfRange = !lateFire ? Math.max(5, spread)
     : Math.max(2, Math.min(Math.max(4, spread), 5 - (temperature - LATE_FIRE_TEMPERATURE) / TEMPERATURE_BAND))
+  const gainLow = Math.round(gain - halfRange)
+  const gainHigh = Math.round(gain + halfRange)
   const observedPeak = currentReadings.reduce((peak, reading) => Math.max(peak, reading.value), baseline.value)
   return {
     enoughWood, previous,
     prediction: {
-      gainLow: Math.round(gain - halfRange), gainHigh: Math.round(gain + halfRange),
+      gainLow, gainHigh,
       peak: Math.round(Math.max(observedPeak, baseline.value + gain + median(similar.map(cycle => cycle.peakAboveEnd)))),
+      temperatureAtWood: {
+        low: Math.max(0, Math.min(2000, baseline.value + gainLow)),
+        high: Math.max(0, Math.min(2000, baseline.value + gainHigh)),
+      },
       ...nextWoodTiming(start, cycleMinutes, now),
     },
   }

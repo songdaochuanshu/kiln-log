@@ -80,7 +80,7 @@ function recordVoltage(value: number) {
     </div>
     <small class="feedback" role="status"><span v-if="message" :key="message">{{ message }}</span></small>
     <ForecastPanel :local="localForecast" :ai="ai" :ai-state="aiState" :ai-updated-at="aiUpdatedAt" :ai-error="aiError"
-      :last-wood="lastWood" :wood-prediction="cycles.prediction" />
+      :last-wood="lastWood" :wood-cycles="cycles" />
     <ForecastVerification :firing="firing" :now="now" />
     <div class="row">
       <h2><FiringGlyph kind="fan" /> 风机电压</h2>

@@ -245,9 +245,20 @@ test('wood cycles use consecutive wood times, net boundary gain, and the recorde
   assert.equal(current.previous.lowest, 898)
   assert.equal(current.prediction.minutesUntilWood, 11)
   assert.equal(current.prediction.peak, 966)
+  assert.deepEqual(current.prediction.temperatureAtWood, { low: 960, high: 972 })
   const beforeStart = woodCycles([reading(15, 860), wood(14), reading(13, 880), reading(2, 898), wood(1)], now)
   assert.equal(beforeStart.previous.gain, 38)
   assert.equal(beforeStart.previous.lowest, 880)
+})
+
+test('the next wood temperature uses the cycle endpoint and stays separate from its peak', () => {
+  const wood = age => entry(age, { kind: 'wood' })
+  const entries = [reading(14, 930), wood(13), reading(8, 980), reading(2, 950), wood(1)]
+  const { prediction } = woodCycles(entries, now)
+  assert.deepEqual(prediction.temperatureAtWood, { low: 965, high: 975 })
+  assert.equal(prediction.peak, 1000)
+  assert.equal(woodCycles([...entries, reading(0, 1220)], now).prediction, undefined)
+  assert.equal(woodCycles([...entries, reading(0, 1220)], now).coneCheck, true)
 })
 
 test('cycle predictions need recent boundary readings and history from the same temperature band', () => {
