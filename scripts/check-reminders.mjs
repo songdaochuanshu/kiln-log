@@ -267,9 +267,9 @@ test('cycle predictions need recent boundary readings and history from the same 
   assert.equal(missing.prediction, undefined)
   const differentBand = woodCycles([reading(15, 975), wood(14), reading(2, 1000), wood(1)], now)
   assert.equal(differentBand.previous.gain, 25)
-  assert.equal(differentBand.prediction, undefined)
+  assert.ok(differentBand.prediction)
   const farApart = woodCycles([reading(15, 800), wood(14), reading(2, 905), wood(1)], now)
-  assert.equal(farApart.prediction, undefined)
+  assert.ok(farApart.prediction)
 })
 
 test('the current trend adjusts the cycle estimate and the late-fire range is narrower', () => {

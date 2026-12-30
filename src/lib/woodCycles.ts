@@ -73,8 +73,9 @@ export function woodCycles(entries: Entry[], now: number) {
 
   const temperature = Math.max(baseline.value, latest.value)
   const lateFire = temperature >= LATE_FIRE_TEMPERATURE
-  const similar = cycles.filter(cycle => Math.abs(cycle.startTemperature - temperature) < TEMPERATURE_BAND &&
+  const banded = cycles.filter(cycle => Math.abs(cycle.startTemperature - temperature) < TEMPERATURE_BAND &&
     (cycle.startTemperature >= LATE_FIRE_TEMPERATURE) === lateFire).slice(-HISTORY_CYCLES)
+  const similar = banded.length ? banded : cycles.slice(-HISTORY_CYCLES)
   if (!similar.length) return { enoughWood, previous }
 
   const typicalMinutes = median(similar.map(cycle => cycle.minutes))

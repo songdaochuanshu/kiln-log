@@ -139,7 +139,7 @@ function pendingNodes(firing: Firing, at: number) {
   const entries = firing.entries.filter(entry => entry.at <= at)
   const lastTemperature = entries.filter(entry => entry.kind === 'temperature').at(-1)?.value
   const nodes = TEMPERATURE_NODES
-    .filter(({ temperature }) => temperature > (lastTemperature ?? -1) && !firing.remindedNodes?.includes(temperature))
+    .filter(({ temperature }) => temperature > (lastTemperature ?? -1))
     .map(({ temperature, actions }) => ({
       temperature,
       actions: actions.filter(action => !action.done?.(entries)).map(action => action.text),
