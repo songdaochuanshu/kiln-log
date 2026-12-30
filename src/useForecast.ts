@@ -62,7 +62,7 @@ export function useForecast(
     const firing = active.value
     const result = local.value
     if (recording.value && firing && result?.status === 'ready' && !result.stale) {
-      void saveForecast(firing.id, forecastSnapshot('本机', now.value, result.anchorAt, result.points))
+      void saveForecast(firing.id, forecastSnapshot('本机', now.value, result.anchorAt, result.points, result.current))
     }
   }
 
@@ -121,7 +121,7 @@ export function useForecast(
       const issuedAt = Date.now()
       now.value = issuedAt
       aiUpdatedAt.value = issuedAt
-      void saveForecast(firing.id, forecastSnapshot(data.provider === 'gemini' ? 'Gemini' : 'Agnes', issuedAt, base.anchorAt, data.points))
+      void saveForecast(firing.id, forecastSnapshot(data.provider === 'gemini' ? 'Gemini' : 'Agnes', issuedAt, base.anchorAt, data.points, base.current))
     } catch (error) {
       if (controller === request) {
         aiState.value = navigator.onLine ? 'error' : 'offline'

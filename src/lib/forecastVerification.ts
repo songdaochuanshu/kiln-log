@@ -22,16 +22,25 @@ const MATCH_WINDOW = 3 * MINUTE
 type Reading = Extract<Entry, { kind: 'temperature' }>
 
 export function validForecastRanges(points: ForecastRange[]) {
-  return Array.isArray(points) && points.length === FORECAST_HORIZONS.length &&
-    points.every((point, index) => point && point.minutes === FORECAST_HORIZONS[index] &&
+  // Snapshots may carry a derived 1-minute point ahead of the AI horizons.
+  const horizons = points?.[0]?.minutes === 1 ? [1, ...FORECAST_HORIZONS] : [...FORECAST_HORIZONS]
+  return Array.isArray(points) && points.length === horizons.length &&
+    points.every((point, index) => point && point.minutes === horizons[index] &&
       Number.isFinite(point.low) && Number.isFinite(point.high) &&
       point.low >= 0 && point.high <= 2000 && point.low <= point.high)
 }
 
 export function forecastSnapshot(
-  source: ForecastSource, issuedAt: number, anchorAt: number, points: ForecastRange[],
+  source: ForecastSource, issuedAt: number, anchorAt: number, points: ForecastRange[], current?: number,
 ): ForecastSnapshot {
-  return { source, issuedAt, anchorAt, points: points.map(({ minutes, low, high }) => ({ minutes, low, high })) }
+  const ranges = points.map(({ minutes, low, high }) => ({ minutes, low, high }))
+  if (current !== undefined && Number.isFinite(current) && ranges.length) {
+    // 1-minute check point: interpolate toward the 10-minute centre.
+    const centre10 = (ranges[0].low + ranges[0].high) / 2
+    const centre1 = current + (centre10 - current) / 10
+    ranges.unshift({ minutes: 1, low: Math.round(centre1 - 8), high: Math.round(centre1 + 8) })
+  }
+  return { source, issuedAt, anchorAt, points: ranges }
 }
 
 export function appendForecastSnapshot(snapshots: ForecastSnapshot[], snapshot: ForecastSnapshot) {
