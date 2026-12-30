@@ -1,6 +1,6 @@
 import { computed, onUnmounted, ref, watch, type ComputedRef } from 'vue'
 import { forecast, type Forecast } from './lib/forecast'
-import { legacyFan, type Entry, type Firing } from './lib/firing'
+import { ignitionEntry, legacyFan, type Entry, type Firing } from './lib/firing'
 
 interface AiResult {
   points: { minutes: number; low: number; high: number }[]
@@ -19,12 +19,16 @@ export type AiState = 'idle' | 'loading' | 'ready' | 'offline' | 'error'
 
 function recentEntries(entries: Entry[], anchorAt: number) {
   const past = entries.filter(entry => entry.at <= anchorAt)
-  const recent = past.slice(-60)
-  if (!recent.some(entry => entry.kind === 'temperature')) {
-    const temperature = past.reverse().find(entry => entry.kind === 'temperature')
-    if (temperature) recent.splice(0, 1, temperature)
-  }
-  return recent
+  // Keep the firing start and at least one temperature within the API's 60-entry limit.
+  const reserved = new Set<Entry>()
+  const ignition = ignitionEntry(past)
+  const temperature = past.filter(entry => entry.kind === 'temperature').at(-1)
+  if (ignition) reserved.add(ignition)
+  if (temperature) reserved.add(temperature)
+
+  const recent = past.filter(entry => !reserved.has(entry)).slice(reserved.size - 60)
+  const selected = new Set([...reserved, ...recent])
+  return past.filter(entry => selected.has(entry))
 }
 
 export function useForecast(
@@ -75,7 +79,7 @@ export function useForecast(
           entries: recentEntries(firing.entries, base.anchorAt).map(entry => ({
             minutesAgo: (base.anchorAt - entry.at) / 60000,
             kind: entry.kind,
-            value: entry.kind === 'wood' ? undefined : entry.value,
+            value: 'value' in entry ? entry.value : undefined,
             fanMode: entry.kind === 'fan' ? (legacyFan(entry) ? 'legacy' : 'voltage') : undefined,
           })),
           local: base.status === 'ready' ? {

@@ -2,6 +2,7 @@ export type Action =
   | { kind: 'temperature'; value: number }
   | { kind: 'fan'; value: number; mode: 'voltage' }
   | { kind: 'wood' }
+  | { kind: 'ignition' }
   | { kind: 'damper'; value: '开' | '关' }
   | { kind: 'door'; value: '留缝' | '关闭' }
 
@@ -14,10 +15,11 @@ export interface Firing {
   date: string
   started: number
   entries: Entry[]
+  remindedNodes?: number[]
 }
 
 export const labels = {
-  temperature: '温度', fan: '风机电压', wood: '添柴', damper: '闸板', door: '窑门',
+  temperature: '温度', fan: '风机电压', wood: '添柴', damper: '闸板', door: '窑门', ignition: '点火',
 }
 
 export function legacyFan(entry: Entry) {
@@ -26,7 +28,7 @@ export function legacyFan(entry: Entry) {
 
 export function sameEntry(a: Entry, b: Entry) {
   if (a.id !== b.id || a.at !== b.at || a.kind !== b.kind) return false
-  if (a.kind === 'wood' || b.kind === 'wood') return true
+  if (!('value' in a) || !('value' in b)) return true
   return a.value === b.value && legacyFan(a) === legacyFan(b)
 }
 
@@ -41,6 +43,7 @@ export function describe(entry: Entry) {
       if (legacyFan(entry)) return '风机旧档位 ' + entry.value + (entry.value === 0 ? '（关）' : '')
       return entry.value ? '风机 ' + entry.value + 'V' : '风机关闭 0V'
     case 'wood': return '添柴'
+    case 'ignition': return labels.ignition
     case 'door': return doorLabel(entry.value)
     case 'damper': return '闸板' + (entry.value === '开' ? '打开' : '关闭')
   }
@@ -51,6 +54,10 @@ export function latest<K extends Entry['kind']>(firing: Firing, kind: K) {
     const entry = firing.entries[i]
     if (entry.kind === kind) return entry as Extract<Entry, { kind: K }>
   }
+}
+
+export function ignitionEntry(entries: Entry[]) {
+  return entries.find(entry => entry.kind === 'ignition')
 }
 
 export function peak(firing: Firing) {

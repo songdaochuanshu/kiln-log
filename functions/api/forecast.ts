@@ -15,7 +15,7 @@ interface Env {
 
 interface EntryInput {
   minutesAgo: number
-  kind: 'temperature' | 'fan' | 'wood' | 'damper' | 'door'
+  kind: 'temperature' | 'fan' | 'wood' | 'damper' | 'door' | 'ignition'
   value?: number | string
   fanMode?: 'voltage' | 'legacy'
 }
@@ -69,6 +69,7 @@ function validEntry(entry: EntryInput, previousAge: number) {
       && integerInRange(entry.value, entry.fanMode === 'legacy' ? 5 : 220)
     case 'door': return entry.value === '留缝' || entry.value === '关闭'
     case 'damper': return entry.value === '开' || entry.value === '关'
+    case 'ignition':
     case 'wood': return entry.value === undefined
     default: return false
   }
@@ -135,6 +136,7 @@ function describe(entry: EntryInput) {
     case 'temperature': return `${when} 温度 ${entry.value}°C`
     case 'fan': return entry.fanMode === 'legacy' ? `${when} 风机旧档位 ${entry.value}` : `${when} 风机 ${entry.value}V`
     case 'wood': return `${when} 添柴`
+    case 'ignition': return `${when} 点火`
     case 'door': return `${when} 窑门${entry.value}`
     case 'damper': return `${when} 闸板${entry.value}`
   }
@@ -157,8 +159,9 @@ function buildPrompt(input: ForecastInput) {
 - 釉成熟约 1220–1240°C，停火以火照（测温锥）为准，温度只是参考。
 - 闸板的作用随阶段变化，不要武断判断方向。
 - 点火初期窑门留缝，便于点火和排湿；约 500°C 后关窑门，窑膛密闭条件改变。刚关窑门时温度会先降，之后观察 10–15 分钟趋势，不要预测立刻大涨。刚留缝只放宽区间，不能据此判断升降。
+- 点火记录用于判断烧制已进行多久，以最早的点火为准；点火本身不用于调整升降方向或判断趋势未稳。
 
-最近的烧制记录（从早到晚）：
+烧制记录（从早到晚）：
 ${lines}
 ${localText}
 

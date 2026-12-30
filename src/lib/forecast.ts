@@ -52,6 +52,7 @@ export interface Forecast {
 }
 
 type Reading = Extract<Entry, { kind: 'temperature' }>
+type Operation = Exclude<Entry, Reading | { kind: 'ignition' }>
 
 const MINUTE = 60000
 export const LIVE_WINDOW = 60 * MINUTE
@@ -168,7 +169,7 @@ function operationEffects(firing: Firing, last: Reading, anchorAt: number) {
 
 const unsettledLabels = { wood: '刚添柴', fan: '刚调风机', damper: '刚动闸板' } as const
 
-function recentOperationReason(entry: Exclude<Entry, Reading> | undefined): UnsettledReason | undefined {
+function recentOperationReason(entry: Operation | undefined): UnsettledReason | undefined {
   if (!entry) return
   if (entry.kind === 'door') return entry.value === '关闭' ? '刚关窑门' : '窑门刚留缝'
   return unsettledLabels[entry.kind]
@@ -203,8 +204,8 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
   } else {
     slope = trend.slope ?? history.slope
   }
-  const recentOperations = firing.entries.filter((e): e is Exclude<Entry, Reading> =>
-    e.kind !== 'temperature' && e.at <= anchorAt && anchorAt - e.at <= 15 * MINUTE)
+  const recentOperations = firing.entries.filter((e): e is Operation =>
+    e.kind !== 'temperature' && e.kind !== 'ignition' && e.at <= anchorAt && anchorAt - e.at <= 15 * MINUTE)
   const recentReason = recentOperationReason(recentOperations.at(-1))
 
   if (slope === undefined) {

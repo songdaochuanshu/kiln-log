@@ -1,8 +1,8 @@
-import { elapsed, lastUpdate, peak, type Entry, type Firing } from './firing'
+import { elapsed, ignitionEntry, lastUpdate, peak, type Entry, type Firing } from './firing'
 
 export const colors = {
   temperature: '#ff9757', fan: '#94d9c7', wood: '#ffd27f', damper: '#f7f1e5', door: '#a8c8ff',
-  compare: '#a3beb8', muted: '#ccc3b2', background: '#242421', forecast: '#c4a6e8',
+  ignition: '#ffa5ae', compare: '#a3beb8', muted: '#ccc3b2', background: '#242421', forecast: '#c4a6e8',
 }
 
 export interface ChartForecast {
@@ -19,7 +19,9 @@ function readings(firing: Firing) {
   return firing.entries.filter((e): e is Reading => e.kind === 'temperature')
 }
 
-function curveStart(firing: Firing) {
+export const curveTiming = '各窑从点火起计时，无点火则取新建时间和首笔记录中较早者。'
+
+function fallbackStart(firing: Firing) {
   return Math.min(firing.started, firing.entries[0]?.at ?? firing.started)
 }
 
@@ -34,6 +36,14 @@ export function marker(ctx: Context, kind: Operation, x: number, y: number, radi
     ctx.moveTo(0, -radius - 1)
     ctx.lineTo(radius + 1, radius)
     ctx.lineTo(-radius - 1, radius)
+  } else if (kind === 'ignition') {
+    ctx.moveTo(-radius, radius)
+    ctx.lineTo(-radius, -radius)
+    ctx.lineTo(radius, -radius)
+    ctx.lineTo(radius / 2, -radius / 2)
+    ctx.lineTo(radius, 0)
+    ctx.lineTo(-radius + 2.5, 0)
+    ctx.lineTo(-radius + 2.5, radius)
   } else if (kind === 'door') {
     ctx.arc(0, 0, radius, 0, Math.PI * 2)
   } else {
@@ -61,17 +71,25 @@ export function drawCurve(
   const maximum = Math.max(peak(firing) ?? 0, other ? peak(other) ?? 0 : 0,
     forecast ? Math.max(...forecast.points.map(p => p.high)) : 0)
   const top = maximum === 0 ? 1200 : Math.ceil(maximum / 200) * 200
-  const start = curveStart(firing)
-  const otherStart = other ? curveStart(other) : 0
+  const ignition = ignitionEntry(firing.entries)
+  const otherIgnition = other && ignitionEntry(other.entries)
+  const start = ignition?.at ?? fallbackStart(firing)
+  const otherStart = other ? otherIgnition?.at ?? fallbackStart(other) : 0
   const duration = Math.max(4000, lastUpdate(firing) - start,
     other ? lastUpdate(other) - otherStart : 0,
     forecastEnd ? forecastEnd - start : 0)
-  const seconds = duration < 3600000
+  // Keep any entries recorded before ignition visible at negative elapsed times.
+  const earliest = Math.min(0, (firing.entries[0]?.at ?? start) - start,
+    (other?.entries[0]?.at ?? otherStart) - otherStart)
+  const seconds = duration - earliest < 3600000
   const unit = seconds ? 1000 : 60000
   const intervals = width < 360 ? 3 : 4
-  const span = Math.ceil(duration / (unit * intervals)) * unit * intervals
+  const step = Math.ceil((duration - earliest) / (unit * intervals)) * unit
+  const firstTick = Math.floor(earliest / step)
+  const lastTick = earliest === 0 ? intervals : Math.ceil(duration / step)
+  const span = (lastTick - firstTick) * step
   const left = 46, right = width - 24, bottom = height - 48
-  const x = (ms: number) => left + (right - left) * ms / span
+  const x = (ms: number) => left + (right - left) * (ms - firstTick * step) / span
   const y = (value: number) => bottom - (bottom - 24) * value / top
 
   ctx.save()
@@ -90,9 +108,9 @@ export function drawCurve(
   }
   ctx.stroke()
   ctx.textAlign = 'center'
-  for (let i = 0; i <= intervals; i++) {
-    const ms = i * span / intervals
-    ctx.fillText(elapsed(ms, seconds), x(ms), bottom + 21)
+  for (let i = firstTick; i <= lastTick; i++) {
+    const ms = i * step
+    ctx.fillText((ms < 0 ? '−' : '') + elapsed(Math.abs(ms), seconds), x(ms), bottom + 21)
   }
   ctx.font = '12px sans-serif'
   ctx.fillText(seconds ? '经过时间（分:秒）' : '经过时间（时:分）', width / 2, height - 3)
@@ -169,7 +187,7 @@ export function drawCurve(
   // Outside the measured interval, place them in the strip below the baseline.
   let cursor = 0
   for (const event of firing.entries) {
-    if (event.kind === 'temperature') continue
+    if (event.kind === 'temperature' || event.kind === 'ignition') continue
     while (cursor < points.length && points[cursor].at < event.at) cursor++
     const before = points[cursor - 1], after = points[cursor]
     let vertical = bottom + 5
@@ -180,6 +198,7 @@ export function drawCurve(
     }
     marker(ctx, event.kind, x(event.at - start), vertical)
   }
+  if (ignition || otherIgnition) marker(ctx, 'ignition', x(0), bottom + 5)
   ctx.restore()
   return tip
 }

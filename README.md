@@ -11,11 +11,14 @@ Live: https://kiln-log.pages.dev
 ## Features
 
 - **Big-button recording**: enter a temperature with the keypad or presets, or adjust by −50, −10, −5, −2, −1, +1, +2, +5, +10 or +50 °C. Adjustments start from the last reading when the input is empty (0 °C for a new firing). Tap 「记录温度」 to save.
+- **Ignition**: tap 「点火」 once to save the time you light the kiln. The button shows the recorded time and disables repeat logging. Add a missed ignition in the timeline, where you can also correct its time or delete it.
 - **Kiln door**: tap 「窑门留缝」 to record the door left ajar for ignition and drying, and 「关窑门」 when you shut it. The timeline and curve mark both actions.
 - **Fan voltage**: recorded as the speed controller's output voltage (0–220V), with a simple preset panel and a simulated mode that recreates the physical thyristor controller — LED display, rotary knob with 0–220 scale, power switch; drag the knob, release to record
-- **Editable timeline**: tap an entry to edit or delete it. To log something you missed, tap 「补记一笔」 (add a past entry), choose wood, damper open/close, kiln door ajar/closed, temperature or fan voltage, then choose 5, 15, 30 or 60 minutes ago or enter the local date, hours, minutes and seconds. The default is wood added 15 minutes ago. Entries are inserted in time order within the selected firing.
-- **AI temperature forecast**: once there is a temperature reading, saving any entry, including wood, voltage, damper and kiln door changes, automatically requests a fresh Agnes forecast. Adding a past entry, editing or deleting also refreshes it. Opening a firing whose last recorded event is more than 60 minutes old skips the request. The on-device model takes over while waiting, offline, or when the API fails. It needs enough readings or comparable firing history to estimate a trend.
-- **Firing curves**: automatic temperature curve per firing, overlay another firing for comparison
+- **Editable timeline**: tap an entry to edit or delete it. To log something you missed, tap 「补记一笔」 (add a past entry), choose ignition, wood, damper open/close, kiln door ajar/closed, temperature or fan voltage, then choose 5, 15, 30 or 60 minutes ago or enter the local date, hours, minutes and seconds. The default is wood added 15 minutes ago. Entries are inserted in time order within the selected firing.
+- **AI temperature forecast**: once there is a temperature reading, saving any entry, including ignition, wood, voltage, damper and kiln door changes, automatically requests a fresh Agnes forecast. Adding a past entry, editing or deleting also refreshes it. Opening a firing whose last recorded event is more than 60 minutes old skips the request. The on-device model takes over while waiting, offline, or when the API fails. It needs enough readings or comparable firing history to estimate a trend.
+- **Temperature reminders** for the half-size horseshoe kiln: close the door around 500°C after drying it ajar, set the fan to 120 V at 650°C, close the damper in stages at 670°C, 876°C and 1000°C, and raise the fan to 200 V at 1000°C. Check the cones often at 1220°C as the glaze begins to mature. At 1240°C, hold the fire and open the damper. Use the cones to decide when to stop firing.
+- A live reading that crosses a threshold from below shows a dismissible banner and vibrates once where supported. Each threshold alerts once per firing. The recorder previews the next applicable threshold and estimates time from the on-device model when its heating rate is positive. Backfilling and editing never trigger a banner. An earlier door or damper closure or a recorded fan voltage at or above the target clears that action. The 1240°C opening cue is skipped if the latest damper setting is open.
+- **Firing curves**: the ignition marker sets elapsed time zero for each firing, including comparisons. If a firing has no ignition entry, the curve starts at the earlier of creation and its first entry.
 - **Export**: long-image and CSV export of a firing, plus JSON backup of all firings. Restore adds missing firings and skips existing IDs
 
 The forecast endpoint sends up to 60 events from the current firing and a numeric summary from the on-device model, when available, to Agnes. Firing names and IDs stay in the browser. The app provides no cloud sync.
@@ -33,7 +36,7 @@ npm run typecheck
 npm run build   # output in dist/
 ```
 
-Vite serves the frontend locally. The on-device forecast is available whenever there is enough data. Run `node --test scripts/check-forecast.mjs` to check the forecast model and mock the Agnes endpoint.
+Vite serves the frontend locally. The on-device forecast is available whenever there is enough data. Run `node --test scripts/check-forecast.mjs` for the forecast and simulated Agnes endpoint, and `node --test scripts/check-reminders.mjs` for threshold reminders.
 
 ## License
 

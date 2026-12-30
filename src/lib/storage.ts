@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb'
-import { sameEntry, type Entry, type Firing } from './firing'
+import { ignitionEntry, sameEntry, type Entry, type Firing } from './firing'
+import { temperatureReminders, type NodeReminder } from './reminders'
 
 interface KilnDB extends DBSchema {
   firings: { key: string; value: Firing }
@@ -82,24 +83,33 @@ export async function removeFiring(id: string) {
   await (await database()).delete('firings', id)
 }
 
-function writeEntries(id: string, change: (entries: Entry[]) => void) {
+function writeEntries(id: string, change: (firing: Firing) => void) {
   // Read the latest firing and apply just this change in one transaction.
   return transaction(async store => {
     const firing = await store.get(id)
     if (!firing) throw new Error('这次烧制已删除，请刷新页面。')
-    change(firing.entries)
+    change(firing)
     firing.entries.sort((a, b) => a.at - b.at)
     await store.put(firing)
     return firing
   })
 }
 
-export function append(id: string, entry: Entry) {
-  return writeEntries(id, entries => entries.push(entry))
+export async function append(id: string, entry: Entry, source: 'live' | 'backfill') {
+  let reminders: NodeReminder[] = []
+  const firing = await writeEntries(id, firing => {
+    if (entry.kind === 'ignition' && ignitionEntry(firing.entries)) throw new Error('这窑已点火，可在时间线修改点火时间。')
+    reminders = temperatureReminders(firing, entry, source)
+    if (reminders.length) {
+      firing.remindedNodes = [...(firing.remindedNodes ?? []), ...reminders.map(node => node.temperature)]
+    }
+    firing.entries.push(entry)
+  })
+  return { firing, reminders }
 }
 
 export function reviseEntry(id: string, original: Entry, replacement: Entry | null) {
-  return writeEntries(id, entries => {
+  return writeEntries(id, ({ entries }) => {
     const index = entries.findIndex(entry => entry.id === original.id)
     if (index < 0) throw new Error('这条记录已删除，请刷新页面。')
     if (!sameEntry(entries[index], original)) throw new Error('这条记录已被修改，请刷新页面后再编辑。')

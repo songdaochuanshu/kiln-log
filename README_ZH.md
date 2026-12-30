@@ -10,12 +10,28 @@
 
 1. 填入烧制名称和日期，点「开始记录」。首页按最近记录时间排列历次烧制，可查看、继续记录或确认删除。
 2. 点窑温读数打开大数字键盘，也可以选常用温度或点「沿用上次」填入读数。粗档为 ±10、±50，细档为 ±1、±2、±5。步进从输入值开始累加，输入为空时沿用上次温度，首次从 0 开始。点「记录温度」保存 0–2000 °C 的整数读数。
-3. 添柴、闸板开关均可单击记录。点火排湿时可点「窑门留缝」，关门时点「关窑门」。两种动作都标到温度曲线上。风机按调速器输出电压记录，范围为 0–220V。精简版可点预设或输入整数。模拟版先开电源。点数字选 20V 整刻度，点小刻度选 5V 整刻度。有读数时抓住旋钮可从当前值按 1V 微调，松手记录一笔。拨到关记 0V，单独开机不记。看到「已保存」或「已记录」后再离开页面。
-4. 点时间线中的记录可改温度、电压、本地日期和时分秒，也可在添柴、闸板开、闸板关之间切换。删除单条需确认。跨日修改仍归入原烧制。
-5. 漏记时，在时间线点「补记一笔」。默认是 15 分钟前添柴，也可选闸板开关、窑门留缝或关闭、温度或风机电压。选 5／15／30／60 分钟前，或手动填本地日期和时分秒，保存后按时间插回该次烧制。
-6. 有测温后，每保存一笔温度、添柴、风机电压、闸板或窑门记录，都会自动请求 Agnes 预测。补记、修改和删除也会刷新预测。打开最后一笔超过 60 分钟的烧制时，跳过请求。等待、离线或接口失败时使用本机模型。测温和历史参考不足时，页面会说明无法估算趋势。
-7. 温度曲线从新建时或更早的首笔记录起计时，可选另一窑叠加对比。两次测温之间的动作标在连线上，区间外标在时间轴上。动作标记不代表测温值。
+3. 点火时点一下「点火」，按钮会显示已点火和记录时刻，并禁止重复记录。添柴、闸板开关均可单击记录。点火排湿时可点「窑门留缝」，关门时点「关窑门」。两种动作都标到温度曲线上。风机按调速器输出电压记录，范围为 0–220V。精简版可点预设或输入整数。模拟版先开电源。点数字选 20V 整刻度，点小刻度选 5V 整刻度。有读数时抓住旋钮可从当前值按 1V 微调，松手记录一笔。拨到关记 0V，单独开机不记。看到「已保存」或「已记录」后再离开页面。
+4. 点时间线中的记录可改温度、电压、本地日期和时分秒，点火也可以改时间，也可在添柴、闸板开、闸板关之间切换。删除单条需确认。跨日修改仍归入原烧制。
+5. 漏记时，在时间线点「补记一笔」。默认是 15 分钟前添柴，也可选点火、闸板开关、窑门留缝或关闭、温度或风机电压。选 5／15／30／60 分钟前，或手动填本地日期和时分秒，保存后按时间插回该次烧制。
+6. 有测温后，每保存一笔点火、温度、添柴、风机电压、闸板或窑门记录，都会自动请求 Agnes 预测。补记、修改和删除也会刷新预测。打开最后一笔超过 60 分钟的烧制时，跳过请求。等待、离线或接口失败时使用本机模型。测温和历史参考不足时，页面会说明无法估算趋势。
+7. 有点火记录时，温度曲线以点火时刻为零点。无点火时，取新建时间和首笔记录中较早者。叠加对比时，每窑各自计时。点火和测温区间外的动作标在时间轴上，其余动作标在连线上。动作标记不代表测温值。
 8. CSV 包含本次所有事件、当地日期时间和毫秒时间戳。PNG 长图包含完整曲线、所选对比曲线及最近 18 笔记录。支持文件分享的设备可直接分享，否则可保存图片。
+
+### 半方马蹄窑到温提醒
+
+| 窑温 | 提醒 |
+| --- | --- |
+| 500℃ | 留缝排湿后关窑门 |
+| 650℃ | 架风机，开到 120V |
+| 670℃ | 第一次合闸板 |
+| 876℃ | 第二次合闸板 |
+| 1000℃ | 第三次合闸板，风机推到 200V |
+| 1220℃ | 釉开始成熟，勤看火照 |
+| 1240℃ | 驻火、打开闸板，停火以火照为准 |
+
+实时测温从节点下方达到或跨过节点时会弹横幅。支持震动的设备震动一次，点「知道了」即可关闭。每窑每个节点只提醒一次，状态随 JSON 备份保存。补记和编辑温度不会弹横幅。记录区会预告下一个适用节点，本机模型估出的升温速度大于零时才显示预计时间。
+
+同一窑里已记过关窑门或合闸板，就跳过相应动作。风机以曾记录的实际电压为准，达到或超过目标电压就跳过，旧档位不计。1000℃ 的合闸和电压分别判断。1240℃ 时如闸板最后已记为开，仍提醒驻火和看火照。
 
 ## 本地运行
 
@@ -26,7 +42,7 @@ npm ci
 npm run dev
 ```
 
-打开终端显示的本地地址。运行 `node --test scripts/check-forecast.mjs` 可验证预测模型和模拟 Agnes 接口。开发模式下不注册 Service Worker。要在本机体验生产版本的离线功能，可运行以下命令。
+打开终端显示的本地地址。运行 `node --test scripts/check-forecast.mjs` 可验证预测模型和模拟 Agnes 接口，运行 `node --test scripts/check-reminders.mjs` 可验证到温提醒。开发模式下不注册 Service Worker。要在本机体验生产版本的离线功能，可运行以下命令。
 
 ```sh
 npm run build
@@ -57,11 +73,13 @@ Kiln Log is a mobile-first, Chinese-language firing journal for wood-fired kilns
 
 - Name and date a firing. Open, resume or delete past firings from the home page. Deletion requires confirmation.
 - Tap the temperature display for the keypad, use a preset or step by 1, 2, 5, 10 or 50 °C. Steps use the last reading when the field is empty, starting at zero for a new firing. Save whole degrees from 0 to 2000 °C.
+- Tap 「点火」 to log ignition. The button shows the time once saved and disables repeat logging. Use the timeline to backfill, correct or delete ignition.
 - Tap to log wood, damper or kiln door actions. Record the door ajar for ignition and drying, then record when you close it. Record fan output from 0 to 220 V using a preset, a custom integer, or the simulated dial. Release the dial to save once. Switching off records 0 V. After switching on, select the voltage.
 - Tap any timeline row to correct a reading, action or local date and time, or confirm deletion. Events stay with their firing across dates.
 - Choose 「补记一笔」 to enter a missed event. Wood added 15 minutes ago is selected by default. The other shortcuts are 5, 30 and 60 minutes ago. You can enter a local date and time down to the second.
 - After the first temperature reading, saving, backfilling, editing or deleting an event requests a forecast from Agnes. Opening a firing whose latest event is over 60 minutes old skips the request. When offline or waiting for Agnes, or if the request fails, the on-device model estimates the trend when enough data is available.
-- The Canvas chart starts each firing at creation or its earliest event, whichever came first. Actions between readings sit on the line. Actions outside that interval sit on the time axis. Neither creates an extra temperature reading.
+- Live readings that cross a threshold show a dismissible, one-time banner and vibrate when supported. The recorder previews the next applicable action and shows an ETA when the on-device heating rate is positive. Backfilling and editing do not trigger banners. See the table above for this kiln’s thresholds.
+- The chart uses ignition as elapsed time zero for each firing, including comparisons. Without an ignition entry, the earlier of creation and the first entry sets zero. The ignition marker and actions outside the measured interval sit on the time axis. Other actions sit on the line between readings.
 - Export every event as CSV with local dates, times and epoch milliseconds. The PNG includes the full chart, optional comparison and latest 18 events. Save it or use native file sharing where supported.
 
 ### Run locally

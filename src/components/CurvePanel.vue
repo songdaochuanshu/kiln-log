@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import RollingDigits from './RollingDigits.vue'
 import CurveFlare from './CurveFlare.vue'
-import { colors, drawCurve, type ChartForecast } from '../lib/curve'
+import { colors, curveTiming, drawCurve, type ChartForecast } from '../lib/curve'
 import { latest, peak, type Firing } from '../lib/firing'
 import ExportActions from './ExportActions.vue'
 
@@ -61,6 +61,7 @@ watch([() => props.firing, other, () => props.forecast], draw, { flush: 'post' }
       </div>
       <div class="legend">
         <span :style="{ color: colors.temperature }">● 窑温</span>
+        <span :style="{ color: colors.ignition }">⚑ 点火</span>
         <span :style="{ color: colors.wood }">▲ 添柴</span>
         <span :style="{ color: colors.fan }">■ 风机</span>
         <span :style="{ color: colors.damper }">◆ 闸板</span>
@@ -69,7 +70,7 @@ watch([() => props.firing, other, () => props.forecast], draw, { flush: 'post' }
         <span v-if="forecast" :style="{ color: colors.forecast }">┄ {{ forecastSource }}预测</span>
       </div>
     </div>
-    <small>从新建时或更早的首笔记录起计时。测温区间外的操作标在时间轴上。</small>
+    <small>{{ curveTiming }} 点火和测温区间外的操作标在时间轴上。</small>
     <ExportActions :firing="firing" :other="other" :busy="busy" @error="emit('error', $event)" />
   </section>
 </template>
