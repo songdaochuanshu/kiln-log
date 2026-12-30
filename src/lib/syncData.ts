@@ -1,4 +1,5 @@
 import { validFiring, validId, validTime } from './backup'
+import { reconcileCalibrations } from './calibration'
 import type { Firing } from './firing'
 
 export type LiveFiring = Firing & { updatedAt: number; deleted?: false }
@@ -22,5 +23,7 @@ function validRow(row: SyncFiring) {
 export function parseSync(raw: unknown): SyncFiring[] | undefined {
   const rows = (raw as { firings?: SyncFiring[] } | null)?.firings
   if (!Array.isArray(rows) || !rows.every(validRow)) return
-  if (new Set(rows.map(row => row.id)).size === rows.length) return rows
+  if (new Set(rows.map(row => row.id)).size === rows.length) {
+    return rows.map(row => row.deleted ? row : reconcileCalibrations(row))
+  }
 }

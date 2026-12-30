@@ -77,7 +77,7 @@ const chartForecast = computed(() => {
       </div>
       <small v-if="syncState" role="status">{{ syncState }}</small>
       <div :class="{ workspace: recording }">
-        <Recorder v-if="recording" :firing="active" :busy="saving > 0" :message="message.recorder"
+        <Recorder v-if="recording" :key="active.id" :firing="active" :busy="saving > 0" :message="message.recorder"
           :fan-message="message.fan" :local-forecast="localForecast" :ai="ai"
           :ai-state="aiState" :ai-updated-at="aiUpdatedAt" :ai-error="aiError" :reminders="reminders" :stoke="stoke"
           :missed-wood="missedWood" :now="now" @record="record" @dismiss-reminders="dismissReminders"

@@ -1,6 +1,8 @@
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb'
 import { legacyUpdatedAt, nextUpdatedAt, type LiveFiring, type SyncFiring, type Tombstone } from './syncData'
 import { ignitionEntry, sameEntry, type Entry, type Firing } from './firing'
+import { canLearnCalibration, reconcileCalibrations } from './calibration'
+import { forecast } from './forecast'
 import { appendForecastSnapshot, type ForecastSnapshot } from './forecastVerification'
 import {
   missedWoodBackfill, missedWoodReminder, stokeReminder, temperatureReminders,
@@ -59,7 +61,7 @@ function liveFirings(rows: SyncFiring[]) {
 export function storeForecastSnapshot(id: string, snapshot: ForecastSnapshot) {
   return transaction(async store => {
     const firing = await store.get(id)
-    if (!firing) return
+    if (!firing || firing.deleted) return
     const current = firing.forecastSnapshots ?? []
     const snapshots = appendForecastSnapshot(current, snapshot)
     if (snapshots !== current) await store.put({ ...firing, forecastSnapshots: snapshots })
@@ -72,7 +74,7 @@ export function restoreFirings(firings: Firing[]) {
     let added = 0
     for (const firing of firings) {
       if (await store.getKey(firing.id) !== undefined) continue
-      await store.add(firing)
+      await store.add(reconcileCalibrations(firing))
       added++
     }
     return { added, all: liveFirings(await readRows(store)) }
@@ -90,8 +92,9 @@ async function readRows(store: FiringStore): Promise<SyncFiring[]> {
     // Keep old records and their generated entry IDs stable across sync attempts.
     const needsUpdate = firing.updatedAt === undefined || firing.entries.some(entry => !entry.id)
     for (const entry of firing.entries) entry.id ||= newId()
-    const row = { ...firing, updatedAt: firing.updatedAt ?? legacyUpdatedAt(firing) }
-    if (needsUpdate) await store.put(row)
+    const normalized = reconcileCalibrations(firing)
+    const row = { ...normalized, updatedAt: firing.updatedAt ?? legacyUpdatedAt(firing) }
+    if (needsUpdate || normalized !== firing) await store.put(row)
     rows.push(row)
   }
   return rows
@@ -142,18 +145,21 @@ export async function removeFiring(id: string, keepTombstone: boolean) {
 function writeEntries(id: string, change: (firing: Firing) => void) {
   // Read the latest firing and apply just this change in one transaction.
   return transaction(async store => {
-    const firing = await store.get(id)
-    if (!firing || firing.deleted) throw new Error('这次烧制已删除，请刷新页面。')
+    const stored = await store.get(id)
+    if (!stored || stored.deleted) throw new Error('这次烧制已删除，请刷新页面。')
+    stored.entries.sort((a, b) => a.at - b.at)
+    const firing = reconcileCalibrations(stored)
     const updatedAt = nextUpdatedAt(firing)
     change(firing)
     firing.updatedAt = updatedAt
     firing.entries.sort((a, b) => a.at - b.at)
-    await store.put(firing)
-    return firing
+    const updated = reconcileCalibrations(firing)
+    await store.put(updated)
+    return updated
   })
 }
 
-export async function append(id: string, entry: Entry, source: RecordSource, calibration?: import('./firing').Calibration) {
+export async function append(id: string, entry: Entry, source: RecordSource, prediction?: { used: boolean; others: Firing[] }) {
   let reminders: NodeReminder[] = []
   let stoke: StokeReminder | undefined
   let missedWood: MissedWoodReminder | undefined
@@ -170,8 +176,17 @@ export async function append(id: string, entry: Entry, source: RecordSource, cal
     if (entry.kind === 'wood' && firing.stokeRemindedAt !== undefined && entry.at >= firing.stokeRemindedAt) {
       delete firing.stokeRemindedAt
     }
-    if (calibration && entry.kind === 'temperature') {
-      firing.calibrations = [...(firing.calibrations ?? []), calibration].slice(-200)
+    if (source === 'live' && entry.kind === 'temperature') {
+      const estimate = forecast(firing, prediction?.others ?? [], entry.at)
+      if (estimate.status === 'ready' && !estimate.stale && estimate.current !== undefined) {
+        const used = prediction?.used ?? false
+        const basePrediction = !used && canLearnCalibration(firing.entries, entry.at, entry.id)
+          ? estimate.baseCurrent : undefined
+        firing.calibrations = [...(firing.calibrations ?? []), {
+          entryId: entry.id, at: entry.at, predicted: estimate.current, actual: entry.value, used,
+          ...(basePrediction === undefined ? {} : { basePrediction }),
+        }]
+      }
     }
     firing.entries.push(entry)
   })

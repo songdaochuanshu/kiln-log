@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Check, Delete, Keyboard } from 'lucide-vue-next'
 import RollingDigits from './RollingDigits.vue'
 import FiringGlyph from './FiringGlyph.vue'
@@ -9,6 +9,7 @@ const emit = defineEmits<{ submit: [value: number, reset: () => void, usedPredic
 const digits = ref('')
 const expanded = ref(false)
 const usedPredicted = ref(false)
+watch(digits, value => { if (!value) usedPredicted.value = false }, { flush: 'sync' })
 const invalid = computed(() => digits.value !== '' &&
   (!/^\d{1,4}$/.test(digits.value) || Number(digits.value) > 2000))
 
@@ -23,16 +24,21 @@ function step(delta: number) {
   digits.value = String(Math.max(0, Math.min(2000, start + delta)))
 }
 
+function fill(value: number, fromPrediction = false) {
+  digits.value = String(value)
+  usedPredicted.value = fromPrediction
+}
+
 function submit() {
   const input = digits.value
   if (props.busy || !input || invalid.value) return
+  const fromPrediction = usedPredicted.value
   emit('submit', Number(input), () => {
-    if (digits.value === input) {
+    if (digits.value === input && usedPredicted.value === fromPrediction) {
       digits.value = ''
       expanded.value = false
-      usedPredicted.value = false
     }
-  }, usedPredicted.value)
+  }, fromPrediction)
 }
 </script>
 
@@ -43,10 +49,10 @@ function submit() {
       <small v-if="last === undefined && predicted === undefined">点读数输入，或选常用温度</small>
       <span class="row-actions">
         <button v-if="predicted !== undefined" type="button" class="reuse predicted"
-          :aria-label="'使用预测温度 ' + predicted + ' 摄氏度'" @click="digits = String(predicted); usedPredicted = true">
+          :aria-label="'使用预测温度 ' + predicted + ' 摄氏度'" @click="fill(predicted, true)">
           预测 <RollingDigits :digits="String(predicted)" /> °C · 点用
         </button>
-        <button v-if="last !== undefined" type="button" class="reuse" :aria-label="'沿用上次 ' + last + ' 摄氏度'" @click="digits = String(last)">
+        <button v-if="last !== undefined" type="button" class="reuse" :aria-label="'沿用上次 ' + last + ' 摄氏度'" @click="fill(last)">
           沿用上次 <RollingDigits :digits="String(last)" /> °C
         </button>
       </span>
@@ -71,7 +77,7 @@ function submit() {
     </div>
     <div class="four presets">
       <button v-for="value in [600, 900, 1100, 1250]" :key="value" type="button"
-        @click="digits = String(value)">{{ value }}°</button>
+        @click="fill(value)">{{ value }}°</button>
     </div>
     <div class="four steps">
       <button v-for="delta in [-50, -10, 10, 50]" :key="delta" type="button"

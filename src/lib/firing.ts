@@ -27,10 +27,13 @@ export interface Firing {
 }
 
 export interface Calibration {
+  entryId?: string
   at: number
   predicted: number
   actual: number
   used: boolean
+  /** The model's pre-correction estimate, retained for eligible independent readings. */
+  basePrediction?: number
 }
 
 export const LATE_FIRE_TEMPERATURE = 1000
