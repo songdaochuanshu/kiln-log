@@ -267,7 +267,7 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
   const lastWood = firing.entries.filter(e => e.kind === 'wood' && e.at <= anchorAt).at(-1)
   const woodAge = lastWood ? Math.min(45, (anchorAt - lastWood.at) / MINUTE) : 18
   const burnFactor = (age: number) =>
-    (1 - Math.exp(-age / 8)) * Math.exp(-Math.max(0, age - 18) / 25)
+    (1 - Math.exp(-age / 7)) * Math.exp(-Math.max(0, age - 15) / 14)
   const nowFactor = Math.max(0.15, burnFactor(woodAge))
   const decayedRise = (minutes: number) => {
     if (slope <= 0) return slope * 30 * (1 - Math.exp(-minutes / 30))
@@ -347,7 +347,7 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
   let stallTemperature: number | undefined
   if (slope > 0 && !stale) {
     for (let m = 0; m <= 90; m++) {
-      if (centreAt(m + 5) - centreAt(m) < 1.5) {
+      if (centreAt(m + 5) - centreAt(m) < 4) {
         stallMinutes = m
         stallTemperature = Math.round(centreAt(m))
         break
