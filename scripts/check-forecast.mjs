@@ -5,6 +5,7 @@ import { createServer } from 'vite'
 const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false } })
 after(() => vite.close())
 const { forecast } = await vite.ssrLoadModule('/src/lib/forecast.ts')
+const { drawCurve } = await vite.ssrLoadModule('/src/lib/curve.ts')
 const { backupFile, readBackup } = await vite.ssrLoadModule('/src/lib/backup.ts')
 const { onRequestPost } = await vite.ssrLoadModule('/functions/api/forecast.ts')
 
@@ -58,10 +59,82 @@ test('missing, single, future and old readings keep a valid forecast state and a
   assert.equal(old.unsettledReason, '刚添柴')
 })
 
-test('backups round-trip both door actions alongside legacy fan levels', async () => {
+test('ignition sets chart zero before the first temperature and also aligns the comparison', () => {
+  const markers = []
+  const comparisonReadings = []
+  const context = chartContext({
+    translate(x) { markers.push(x) },
+    arc(x, _y, radius) { if (radius === 3) comparisonReadings.push(x) },
+  })
+  const firing = {
+    started: now - 10 * minute,
+    entries: [entry(40, { kind: 'ignition' }), reading(2, 500), reading(0, 510)],
+  }
+  const other = {
+    started: now - 90 * minute,
+    entries: [entry(80, { kind: 'ignition' }), reading(42, 505)],
+  }
+  const firstReading = drawCurve(context, 430, 282, { ...firing, entries: firing.entries.slice(0, 2) }, other)
+  assert.equal(firstReading.x, 406)
+  assert.deepEqual(markers, [46])
+  assert.deepEqual(comparisonReadings, [firstReading.x])
+
+  markers.length = 0
+  comparisonReadings.length = 0
+  drawCurve(context, 430, 282, firing, other)
+  assert.deepEqual(markers, [46])
+  assert.deepEqual(comparisonReadings, [46 + 360 * 38 / 40])
+})
+
+test('chart without ignition starts at creation or the first entry, whichever is earlier', () => {
+  const context = chartContext()
+  const entries = [reading(2, 500), reading(0, 510)]
+  const firstOnly = entries.slice(0, 1)
+  const comparison = { started: now - 4 * minute, entries }
+  const earlierCreation = drawCurve(context, 430, 282, { started: now - 4 * minute, entries: firstOnly }, comparison)
+  const earlierReading = drawCurve(context, 430, 282, { started: now, entries: firstOnly }, comparison)
+  assert.equal(earlierCreation.x, 226)
+  assert.equal(earlierReading.x, 46)
+})
+
+test('readings logged before ignition appear to the left of zero', () => {
+  const markers = []
+  const ticks = []
+  const context = chartContext({
+    translate(x) { markers.push(x) },
+    fillText(label, x) { ticks.push({ label, x }) },
+  })
+  const tip = drawCurve(context, 430, 282, {
+    started: now - 3 * minute,
+    entries: [reading(2, 500), entry(0, { kind: 'ignition' })],
+  })
+  const zero = ticks.find(tick => tick.label === '00:00')
+  assert.equal(markers[0], zero.x)
+  assert.ok(tip.x < zero.x)
+  assert.ok(ticks.some(tick => tick.label.startsWith('−')))
+})
+
+function chartContext(methods = {}) {
+  return new Proxy({
+    ...methods,
+    createRadialGradient: () => ({ addColorStop() {} }),
+  }, {
+    get: (target, name) => target[name] ?? (() => {}),
+  })
+}
+
+test('ignition does not offset temperatures or hide a recent operation', () => {
+  const ignition = entry(0, { kind: 'ignition' })
+  assert.deepEqual(measure([...rising, ignition]), measure(rising))
+  const wood = [...rising, entry(1, { kind: 'wood' })]
+  assert.deepEqual(measure([...wood, ignition]), measure(wood))
+})
+
+test('backups round-trip ignition and both door actions alongside legacy fan levels', async () => {
   const firing = {
     id: '1-2-3-4', name: '试烧', date: '2026-01-02', started: now - 30 * minute,
     entries: [
+      { ...entry(38, { kind: 'ignition' }), id: '1-1-1-4' },
       { ...entry(15, { kind: 'door', value: '留缝' }), id: '1-1-1-1' },
       { ...entry(10, { kind: 'fan', value: 3 }), id: '1-1-1-2' },
       { ...entry(5, { kind: 'door', value: '关闭' }), id: '1-1-1-3' },
@@ -100,6 +173,7 @@ test('Pages Function rejects invalid origins, types, ranges, shapes and oversize
     [...valid.entries, { kind: 'door', value: 'open', minutesAgo: 0 }],
     [...valid.entries, { kind: 'damper', value: 'open', minutesAgo: 0 }],
     [...valid.entries, { kind: 'wood', minutesAgo: 1 }],
+    [{ kind: 'ignition', value: 0, minutesAgo: 38 }, ...valid.entries],
   ]) assert.equal((await post({ entries })).status, 400)
   assert.equal((await post({ ...valid, local: { current: 1100, points: 'free text' } })).status, 400)
 })
@@ -107,14 +181,20 @@ test('Pages Function rejects invalid origins, types, ranges, shapes and oversize
 test('Pages Function clamps Agnes output and handles malformed output and upstream failures', async t => {
   const upstream = t.mock.method(globalThis, 'fetch', async (url, init) => {
     assert.equal(url, 'https://apihub.agnes-ai.com/v1/chat/completions')
-    assert.equal(JSON.parse(init.body).model, 'agnes-3.0-flash')
+    const request = JSON.parse(init.body)
+    assert.equal(request.model, 'agnes-3.0-flash')
+    assert.ok(request.messages.some(message => message.content.includes('基准前 38 分钟 点火')))
     const content = JSON.stringify({
       points: [10, 15, 30].map(minutes => ({ minutes, low: 2010, high: 3000 })),
       eta1220: -5, eta1240: 0, advice: '看火照', confidence: '高',
     })
     return Response.json({ choices: [{ message: { content } }] })
   })
-  const response = await post({ entries: [...valid.entries, { kind: 'door', value: '关闭', minutesAgo: 0 }] })
+  const response = await post({ entries: [
+    { kind: 'ignition', minutesAgo: 38 },
+    ...valid.entries,
+    { kind: 'door', value: '关闭', minutesAgo: 0 },
+  ] })
   assert.equal(response.status, 200)
   const data = await response.json()
   assert.deepEqual(data.points[0], { minutes: 10, low: 1995, high: 2000 })

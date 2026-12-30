@@ -26,6 +26,7 @@ function validEntry(entry: Entry) {
     case 'door': return entry.value === '留缝' || entry.value === '关闭'
     case 'damper': return entry.value === '开' || entry.value === '关'
     case 'wood': return true
+    case 'ignition': return !('value' in entry)
     default: return false
   }
 }

@@ -50,7 +50,7 @@ export function useLog() {
       await write()
     } catch (reason) {
       message.value = {}
-      error.value = reason instanceof Error && /已删除|已被修改/.test(reason.message)
+      error.value = reason instanceof Error && /已删除|已被修改|已点火/.test(reason.message)
         ? reason.message : '保存失败，请检查浏览器存储权限和剩余空间后重试。'
     } finally {
       saving.value--

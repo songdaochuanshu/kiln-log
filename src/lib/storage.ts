@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb'
-import { sameEntry, type Entry, type Firing } from './firing'
+import { ignitionEntry, sameEntry, type Entry, type Firing } from './firing'
 
 interface KilnDB extends DBSchema {
   firings: { key: string; value: Firing }
@@ -95,7 +95,10 @@ function writeEntries(id: string, change: (entries: Entry[]) => void) {
 }
 
 export function append(id: string, entry: Entry) {
-  return writeEntries(id, entries => entries.push(entry))
+  return writeEntries(id, entries => {
+    if (entry.kind === 'ignition' && ignitionEntry(entries)) throw new Error('这窑已点火，可在时间线修改点火时间。')
+    entries.push(entry)
+  })
 }
 
 export function reviseEntry(id: string, original: Entry, replacement: Entry | null) {

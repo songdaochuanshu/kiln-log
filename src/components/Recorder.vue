@@ -4,7 +4,7 @@ import FiringGlyph from './FiringGlyph.vue'
 import TemperaturePad from './TemperaturePad.vue'
 import FanPanel from './FanPanel.vue'
 import ForecastPanel from './ForecastPanel.vue'
-import { describe, doorLabel, latest, legacyFan, type Action, type Firing } from '../lib/firing'
+import { clock, describe, doorLabel, ignitionEntry, latest, legacyFan, type Action, type Firing } from '../lib/firing'
 import type { Forecast } from '../lib/forecast'
 import type { AiForecast, AiState } from '../useForecast'
 
@@ -17,6 +17,7 @@ const fan = computed(() => latest(props.firing, 'fan'))
 const currentVoltage = computed(() => fan.value && !legacyFan(fan.value) ? fan.value.value : undefined)
 const damper = computed(() => latest(props.firing, 'damper')?.value)
 const door = computed(() => latest(props.firing, 'door')?.value)
+const ignition = computed(() => ignitionEntry(props.firing.entries))
 const voltage = ref('')
 const validVoltage = computed(() => /^\d{1,3}$/.test(voltage.value) && Number(voltage.value) <= 220)
 const simulated = ref(false)
@@ -51,12 +52,16 @@ function recordVoltage(value: number) {
         @click="$emit('record', { kind: 'damper', value })">
         <FiringGlyph kind="damper" :open="value === '开'" />闸板{{ value }}
       </button>
-      <div class="door-actions">
-        <button v-for="value in (['留缝', '关闭'] as const)" :key="value" :disabled="busy" :aria-pressed="door === value"
-          @click="$emit('record', { kind: 'door', value })">
-          <FiringGlyph kind="door" :open="value === '留缝'" />{{ doorLabel(value) }}
-        </button>
-      </div>
+      <button class="ignition" :disabled="busy || !!ignition" :aria-pressed="!!ignition"
+        @click="$emit('record', { kind: 'ignition' })">
+        <FiringGlyph kind="ignition" />
+        <span v-if="ignition">已点火 <small>{{ clock(ignition.at).slice(0, 5) }}</small></span>
+        <span v-else>点火</span>
+      </button>
+      <button v-for="value in (['留缝', '关闭'] as const)" :key="value" :disabled="busy" :aria-pressed="door === value"
+        @click="$emit('record', { kind: 'door', value })">
+        <FiringGlyph kind="door" :open="value === '留缝'" />{{ doorLabel(value) }}
+      </button>
     </div>
     <small class="feedback" role="status"><span v-if="message" :key="message">{{ message }}</span></small>
     <ForecastPanel :local="localForecast" :ai="ai" :ai-state="aiState" :ai-updated-at="aiUpdatedAt" :ai-error="aiError" />
@@ -87,15 +92,17 @@ function recordVoltage(value: number) {
 </template>
 
 <style scoped>
-.quick, .door-actions, .fan { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.quick, .fan { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .quick { padding-top: 18px; }
-.door-actions { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .feedback { display: block; min-height: 30px; line-height: 30px; text-align: center; color: var(--ember); }
 @media (prefers-reduced-motion: no-preference) {
   .feedback span { display: inline-block; animation: saved .18s ease-out; }
   @keyframes saved { from { opacity: 0; transform: translateY(4px); } }
 }
 .quick button { min-height: 84px; flex-direction: column; padding-inline: 0; font-size: 18px; }
+.quick .ignition { gap: 4px; padding-block: 4px; }
+.ignition small { display: block; font: 13px var(--meter); }
+.ignition[aria-pressed=true]:disabled { opacity: 1; }
 .wood { background: var(--clay) var(--grain); color: #823910; border-color: #bb8866; }
 .row { padding-top: 20px; border-top: 3px double var(--ink); }
 .row svg { color: var(--glaze); }

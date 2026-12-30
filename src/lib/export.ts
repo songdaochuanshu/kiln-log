@@ -1,5 +1,5 @@
 import { clock, describe, labels, legacyFan, localDate, peak, type Firing } from './firing'
-import { colors, drawCurve, marker } from './curve'
+import { colors, curveTiming, drawCurve, marker } from './curve'
 
 function filename(firing: Firing) {
   return (firing.date + '-' + firing.name).replace(/[\\/:*?"<>|]/g, '_')
@@ -60,13 +60,14 @@ export async function poster(firing: Firing, other?: Firing) {
   drawCurve(ctx, 410, 282, firing, other)
   ctx.restore()
   text('●  窑温', 38, 577, 17, colors.temperature)
-  const kinds = ['wood', 'fan', 'damper', 'door'] as const
+  const kinds = ['ignition', 'wood', 'fan', 'damper', 'door'] as const
   kinds.forEach((kind, i) => {
-    marker(ctx, kind, 140 + i * 96, 571, 8)
-    text(kind === 'fan' ? '风机' : labels[kind], 156 + i * 96, 577, 17, colors[kind])
+    marker(ctx, kind, 126 + i * 82, 571, 8)
+    text(kind === 'fan' ? '风机' : labels[kind], 141 + i * 82, 577, 17, colors[kind])
   })
-  text(other ? '虚线对比  ' + other.date + '  ' + other.name : '从新建时或更早的首笔记录起计时', 36, 616, 16, colors.muted)
-  text('测温区间外的操作标在时间轴上', 36, 644, 16, colors.muted)
+  if (other) text('虚线对比  ' + other.date + '  ' + other.name, 36, 616, 16, colors.muted)
+  text(curveTiming, 36, other ? 644 : 616, 16, colors.muted)
+  text('点火和测温区间外的操作标在时间轴上', 36, other ? 672 : 644, 16, colors.muted)
   text(rows.length < firing.entries.length ? '最近 18 笔记录' : '事件时间线', 36, 702, 23)
   rows.forEach((entry, index) => {
     const y = 748 + index * 46

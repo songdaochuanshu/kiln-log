@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
 import { PencilLine, Plus } from 'lucide-vue-next'
-import { clock, describe, localDate, type Action, type Entry, type Firing } from '../lib/firing'
+import { clock, describe, ignitionEntry, localDate, type Action, type Entry, type Firing } from '../lib/firing'
 import FiringGlyph from './FiringGlyph.vue'
 import EntryEditor from './EntryEditor.vue'
 
@@ -34,7 +34,7 @@ function insert(action: Action, at: number) {
       </button>
     </div>
     <div v-if="!recent.length" class="empty">
-      <template v-if="recording">记下窑温或点「添柴」，时间会自动填好。点一笔记录就能修改。</template>
+      <template v-if="recording">点「点火」或记下窑温，时间会自动填好。点一笔记录就能修改。</template>
       <template v-else>这窑还没有记录。<a class="quiet" :href="'#record/' + firing.id">去记第一笔</a></template>
     </div>
     <ol v-else>
@@ -56,6 +56,7 @@ function insert(action: Action, at: number) {
     <EntryEditor v-if="editing" :entry="editing" :firing-date="firing.date" :busy="busy" :error="error"
       @save="save" @close="editing = undefined" />
     <EntryEditor v-if="backfilling" :firing-date="firing.date" :busy="busy" :error="error"
+      :has-ignition="!!ignitionEntry(firing.entries)"
       @insert="insert" @close="backfilling = false" />
   </section>
 </template>
