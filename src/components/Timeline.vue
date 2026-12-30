@@ -26,10 +26,10 @@ function insert(action: Action, at: number) {
 
 <template>
   <section class="timeline">
-    <div class="row">
+    <div class="row timeline-heading">
       <h2>烧制记录</h2>
       <small role="status">{{ message }}</small>
-      <button class="backfill" :disabled="busy" @click="backfilling = true">
+      <button class="backfill" aria-haspopup="dialog" :disabled="busy" @click="backfilling = true">
         <Plus :size="17" />补记一笔
       </button>
     </div>
@@ -45,7 +45,7 @@ function insert(action: Action, at: number) {
             {{ clock(entry.at) }}
           </time>
           <span class="marker" :class="entry.kind">
-            <FiringGlyph :kind="entry.kind" :open="entry.kind === 'damper' && entry.value === '开'" />
+            <FiringGlyph :kind="entry.kind" :open="(entry.kind === 'damper' && entry.value === '开') || (entry.kind === 'door' && entry.value === '留缝')" />
           </span>
           <strong>{{ describe(entry) }}</strong>
           <PencilLine class="edit" :size="17" />
@@ -62,7 +62,10 @@ function insert(action: Action, at: number) {
 
 <style scoped>
 .timeline { border-top: 3px double var(--ink); padding-top: 24px; margin-top: 24px; }
-.row { margin-bottom: 20px; }
+.timeline-heading { margin-bottom: 20px; gap: 6px 12px; flex-wrap: wrap; }
+.timeline-heading [role=status] { order: 1; flex-basis: 100%; }
+.timeline-heading [role=status]:empty { display: none; }
+.timeline-heading .backfill { width: auto; padding-inline: 12px; }
 [role=status] { color: var(--ember); }
 ol { list-style: none; padding: 0; }
 .empty a { margin: 4px; color: var(--ember); }

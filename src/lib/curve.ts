@@ -1,7 +1,7 @@
 import { elapsed, lastUpdate, peak, type Entry, type Firing } from './firing'
 
 export const colors = {
-  temperature: '#ff9757', fan: '#94d9c7', wood: '#ffd27f', damper: '#f7f1e5',
+  temperature: '#ff9757', fan: '#94d9c7', wood: '#ffd27f', damper: '#f7f1e5', door: '#a8c8ff',
   compare: '#a3beb8', muted: '#ccc3b2', background: '#242421', forecast: '#c4a6e8',
 }
 
@@ -34,11 +34,18 @@ export function marker(ctx: Context, kind: Operation, x: number, y: number, radi
     ctx.moveTo(0, -radius - 1)
     ctx.lineTo(radius + 1, radius)
     ctx.lineTo(-radius - 1, radius)
+  } else if (kind === 'door') {
+    ctx.arc(0, 0, radius, 0, Math.PI * 2)
   } else {
     if (kind === 'damper') ctx.rotate(Math.PI / 4)
     ctx.rect(-radius + 1, -radius + 1, 2 * radius - 2, 2 * radius - 2)
   }
   ctx.closePath()
+  if (kind === 'door') {
+    ctx.fillStyle = colors.background
+    ctx.strokeStyle = colors.door
+    ctx.lineWidth = 2
+  }
   ctx.fill()
   ctx.stroke()
   ctx.restore()

@@ -1,7 +1,7 @@
 import { legacyFan, type Entry, type Firing } from './firing'
 
 // On-device forecast model. It recomputes from the firing record itself, so
-// every new entry (temperature, wood, fan voltage, damper) updates the
+// every new entry (temperature, wood, fan voltage, damper, door) updates the
 // prediction immediately and it keeps working offline at the kiln.
 //
 // The centre line is the recent temperature trend (recency-weighted), blended
@@ -27,6 +27,8 @@ export interface ForecastTarget {
   minutes: number | null
 }
 
+export type UnsettledReason = '刚添柴' | '刚调风机' | '刚动闸板' | '刚关窑门' | '窑门刚留缝'
+
 export interface Forecast {
   status: 'ready' | 'need-temperature' | 'need-second-reading'
   anchorAt: number
@@ -39,7 +41,7 @@ export interface Forecast {
   points: ForecastPoint[]
   targets: ForecastTarget[]
   unsettled: boolean
-  unsettledReason?: string
+  unsettledReason?: UnsettledReason
   confidence: '高' | '中' | '低'
   readingsUsed: number
   historySegments: number
@@ -52,6 +54,7 @@ export interface Forecast {
 type Reading = Extract<Entry, { kind: 'temperature' }>
 
 const MINUTE = 60000
+export const LIVE_WINDOW = 60 * MINUTE
 const TARGETS = [1220, 1240]
 const HORIZONS = [10, 15, 30]
 
@@ -65,9 +68,9 @@ function median(values: number[]) {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
 }
 
-function readingsOf(firing: Firing): Reading[] {
+function readingsOf(firing: Firing, now: number): Reading[] {
   return firing.entries
-    .filter((e): e is Reading => e.kind === 'temperature')
+    .filter((e): e is Reading => e.kind === 'temperature' && e.at <= now)
     .sort((a, b) => a.at - b.at)
 }
 
@@ -101,10 +104,10 @@ function recentTrend(readings: Reading[], last: Reading) {
 }
 
 /** Median ramp rate of past firings while they were near this temperature. */
-function historySlope(others: Firing[], temperature: number) {
+function historySlope(others: Firing[], temperature: number, now: number) {
   const slopes: number[] = []
   for (const firing of others) {
-    const readings = readingsOf(firing)
+    const readings = readingsOf(firing, now)
     for (let i = 1; i < readings.length; i++) {
       const minutes = (readings[i].at - readings[i - 1].at) / MINUTE
       const midpoint = (readings[i].value + readings[i - 1].value) / 2
@@ -120,11 +123,15 @@ interface OperationEffect {
   /** Temperature offset t minutes after the operation was logged. */
   offset: (t: number) => number
   at: number
-  kind: 'wood' | 'fan' | 'damper'
+  kind: 'wood' | 'fan' | 'damper' | 'door'
 }
 
 /** Effects of operations logged after the last reading; earlier ones are
  * already inside the measured trend. */
+function dip(minutes: number, depth: number) {
+  return minutes <= 0 ? 0 : -depth * (minutes / 7) * Math.exp(1 - minutes / 7)
+}
+
 function operationEffects(firing: Firing, last: Reading, anchorAt: number) {
   const effects: OperationEffect[] = []
   let previousVoltage: number | undefined
@@ -148,8 +155,10 @@ function operationEffects(firing: Firing, last: Reading, anchorAt: number) {
         kind: 'wood',
         // Opening the port to add wood drops the temperature first, then it
         // recovers back to the trend over roughly half an hour.
-        offset: t => (t <= 0 ? 0 : -15 * (t / 7) * Math.exp(1 - t / 7)),
+        offset: t => dip(t, 15),
       })
+    } else if (entry.kind === 'door' && entry.value === '关闭' && entry.at > last.at) {
+      effects.push({ at: entry.at, kind: 'door', offset: t => dip(t, 10) })
     } else if (entry.kind === 'damper' && entry.at > last.at) {
       effects.push({ at: entry.at, kind: 'damper', offset: () => 0 })
     }
@@ -159,10 +168,15 @@ function operationEffects(firing: Firing, last: Reading, anchorAt: number) {
 
 const unsettledLabels = { wood: '刚添柴', fan: '刚调风机', damper: '刚动闸板' } as const
 
+function recentOperationReason(entry: Exclude<Entry, Reading> | undefined): UnsettledReason | undefined {
+  if (!entry) return
+  if (entry.kind === 'door') return entry.value === '关闭' ? '刚关窑门' : '窑门刚留缝'
+  return unsettledLabels[entry.kind]
+}
+
 export function forecast(firing: Firing, others: Firing[], now = Date.now()): Forecast {
-  const readings = readingsOf(firing)
+  const readings = readingsOf(firing, now)
   const last = readings.at(-1)
-  const lastEntryAt = firing.entries.at(-1)?.at ?? firing.started
   if (!last) {
     return {
       status: 'need-temperature', anchorAt: now, points: [], targets: [],
@@ -171,14 +185,17 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
     }
   }
 
-  // A live record anchors at now. An old record anchors at its last reading,
-  // so reviewing a past firing shows the forecast as it stood then.
-  const stale = now - last.at > 60 * MINUTE && now - lastEntryAt > 60 * MINUTE
-  const anchorAt = stale ? last.at : now
+  let lastIndex = firing.entries.length - 1
+  while (firing.entries[lastIndex].at > now) lastIndex--
+  const lastEntryAt = firing.entries[lastIndex].at
+
+  // For an old firing, forecast from the last entry, including subsequent operations.
+  const stale = now - lastEntryAt > LIVE_WINDOW
+  const anchorAt = stale ? lastEntryAt : now
   const gapMinutes = Math.max(0, (anchorAt - last.at) / MINUTE)
 
   const trend = recentTrend(readings, last)
-  const history = historySlope(others, last.value)
+  const history = historySlope(others, last.value, now)
   let slope: number | undefined
   if (trend.slope !== undefined && history.slope !== undefined) {
     const historyWeight = trend.used >= 5 ? 0.2 : trend.used >= 3 ? 0.35 : 0.45
@@ -186,23 +203,24 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
   } else {
     slope = trend.slope ?? history.slope
   }
+  const recentOperations = firing.entries.filter((e): e is Exclude<Entry, Reading> =>
+    e.kind !== 'temperature' && e.at <= anchorAt && anchorAt - e.at <= 15 * MINUTE)
+  const recentReason = recentOperationReason(recentOperations.at(-1))
+
   if (slope === undefined) {
     return {
       status: 'need-second-reading', anchorAt, lastReadingAt: last.at,
       lastReadingValue: last.value, current: last.value, points: [], targets: [],
-      unsettled: false, confidence: '低', readingsUsed: trend.used,
+      unsettled: !!recentReason, unsettledReason: recentReason, confidence: '低', readingsUsed: trend.used,
       historySegments: history.segments, gapMinutes, stale,
     }
   }
 
   const effects = operationEffects(firing, last, anchorAt)
-  const recentOperation = firing.entries
-    .filter(e => e.kind !== 'temperature' && e.at <= anchorAt && anchorAt - e.at <= 15 * MINUTE)
-    .at(-1)
-  const unsettled = recentOperation !== undefined || effects.length > 0
-  const unsettledReason = recentOperation && recentOperation.kind !== 'temperature'
-    ? unsettledLabels[recentOperation.kind]
-    : effects.length ? unsettledLabels[effects.at(-1)!.kind] : undefined
+  const latestEffect = effects.filter(effect => effect.kind !== 'door').at(-1)
+  const unsettledReason = recentReason ?? (latestEffect && latestEffect.kind !== 'door'
+    ? unsettledLabels[latestEffect.kind] : undefined)
+  const unsettled = !!unsettledReason
 
   // Extrapolating a long gap is guesswork; cap the centre line and let the
   // interval say so.
@@ -221,6 +239,7 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
   const gapPenalty = Math.min(30, gapMinutes * 0.6)
   const eventPenalty = (unsettled ? 10 : 0)
     + (effects.some(e => e.kind === 'damper') ? 4 : 0)
+    + (recentOperations.some(e => e.kind === 'door') ? 5 : 0)
   const halfWidth = (minutes: number) =>
     Math.max(8, Math.round((baseHalf + gapPenalty + eventPenalty + 0.4 * minutes) / 5) * 5)
 

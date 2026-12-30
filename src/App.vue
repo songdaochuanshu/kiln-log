@@ -14,15 +14,20 @@ const { active, recording, status, saving, firings, message, error, start, recor
 const others = computed(() => firings.value.filter(f => f.id !== active.value?.id))
 const { local: localForecast, ai, aiState, aiUpdatedAt } = useForecast(active, others, recording)
 const chartForecast = computed(() => {
-  const local = localForecast.value
-  if (!local || local.status !== 'ready') return undefined
-  const points = ai.value && aiState.value === 'ready'
-    ? ai.value.points.map(p => ({
-        at: local.anchorAt + p.minutes * 60000, low: p.low, high: p.high,
+  const agnes = ai.value
+  if (agnes && aiState.value === 'ready') {
+    return {
+      anchorAt: agnes.anchorAt, current: agnes.current,
+      points: agnes.points.map(p => ({
+        at: agnes.anchorAt + p.minutes * 60000, low: p.low, high: p.high,
         value: Math.round((p.low + p.high) / 2),
-      }))
-    : local.points.map(p => ({ at: p.at, low: p.low, high: p.high, value: p.value }))
-  return { anchorAt: local.anchorAt, current: local.current ?? 0, points }
+      })),
+    }
+  }
+  const local = localForecast.value
+  if (local?.status === 'ready' && local.current !== undefined) {
+    return { anchorAt: local.anchorAt, current: local.current, points: local.points }
+  }
 })
 </script>
 
@@ -64,7 +69,7 @@ const chartForecast = computed(() => {
           :ai-state="aiState" :ai-updated-at="aiUpdatedAt" @record="record" />
         <div class="review">
           <CurvePanel :recorded-id="message.entryId" :firing="active" :others="others"
-            :forecast="chartForecast"
+            :forecast="chartForecast" :forecast-source="aiState === 'ready' ? 'Agnes' : '本机模型'"
             :busy="saving > 0" @error="error = $event" />
           <Timeline :recorded-id="message.entryId" :firing="active" :recording="recording"
             :busy="saving > 0" :error="error" :message="message.timeline"

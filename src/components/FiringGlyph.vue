@@ -17,6 +17,11 @@ defineProps<{ kind: Entry['kind']; open?: boolean }>()
       <path v-if="open" d="M4 16h24m-12 9v-6m-3 3 3-3 3 3"/>
       <path v-else fill="currentColor" d="M10 16h12l.5 12h-13Z"/>
     </g>
+    <g v-else-if="kind === 'door'">
+      <path d="M4 29h24M7 29V12a9 9 0 0 1 18 0v17"/>
+      <path v-if="open" d="M8 12a9 9 0 0 1 13-7v21L8 29Zm8 5v2"/>
+      <path v-else d="M9 28V12a7 7 0 0 1 14 0v16m-5-11v2"/>
+    </g>
     <g v-else-if="kind === 'fan'" fill="currentColor" stroke="none">
       <circle cx="16" cy="16" r="3"/>
       <path v-for="i in 3" :key="i" :transform="'rotate(' + i * 120 + ' 16 16)'"

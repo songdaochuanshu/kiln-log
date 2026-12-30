@@ -4,29 +4,36 @@
 
 [中文](README_ZH.md)
 
-A one-handed firing recorder for wood-kiln potters, designed to be used beside a hot kiln. No account, no backend, no tracking; data stays in your browser (IndexedDB). The interface is in Chinese.
+A one-handed firing recorder for wood-kiln potters, designed to be used beside a hot kiln. No account or tracking. Firings are saved in your browser (IndexedDB). The interface is in Chinese.
 
 Live: https://kiln-log.pages.dev
 
 ## Features
 
-- **Big-button recording**: temperature readings with a large numeric keypad and presets, stoking and damper actions in one tap
+- **Big-button recording**: enter a temperature with the keypad or presets, or adjust by −50, −10, −5, −2, −1, +1, +2, +5, +10 or +50 °C. Adjustments start from the last reading when the input is empty (0 °C for a new firing). Tap 「记录温度」 to save.
+- **Kiln door**: tap 「窑门留缝」 to record the door left ajar for ignition and drying, and 「关窑门」 when you shut it. The timeline and curve mark both actions.
 - **Fan voltage**: recorded as the speed controller's output voltage (0–220V), with a simple preset panel and a simulated mode that recreates the physical thyristor controller — LED display, rotary knob with 0–220 scale, power switch; drag the knob, release to record
-- **Editable timeline**: tap any entry to change its value, type, date and time, or delete it
+- **Editable timeline**: tap an entry to edit or delete it. To log something you missed, tap 「补记一笔」 (add a past entry), choose wood, damper open/close, kiln door ajar/closed, temperature or fan voltage, then choose 5, 15, 30 or 60 minutes ago or enter the local date, hours, minutes and seconds. The default is wood added 15 minutes ago. Entries are inserted in time order within the selected firing.
+- **AI temperature forecast**: once there is a temperature reading, saving any entry, including wood, voltage, damper and kiln door changes, automatically requests a fresh Agnes forecast. Adding a past entry, editing or deleting also refreshes it. Opening a firing whose last recorded event is more than 60 minutes old skips the request. The on-device model takes over while waiting, offline, or when the API fails. It needs enough readings or comparable firing history to estimate a trend.
 - **Firing curves**: automatic temperature curve per firing, overlay another firing for comparison
 - **Export**: long-image and CSV export of a firing, plus JSON backup of all firings. Restore adds missing firings and skips existing IDs
 
-## Tech
+The forecast endpoint sends up to 60 events from the current firing and a numeric summary from the on-device model, when available, to Agnes. Firing names and IDs stay in the browser. The app provides no cloud sync.
 
-Vue 3 + TypeScript + Vite, IndexedDB storage, deployed on Cloudflare Pages; push to `main` auto-deploys.
+## Cloudflare Pages
+
+Build the Vue 3 + TypeScript + Vite app with `npm run build` and publish `dist/`. The Pages Function at `/api/forecast` runs on Cloudflare. In the Pages project's **Settings → Variables and Secrets**, add `AGNES_API_KEY` as a **secret** for each environment that should use Agnes. Optional server-side variables are `AGNES_BASE_URL` (defaults to `https://apihub.agnes-ai.com/v1`) and `AGNES_MODEL` (defaults to `agnes-3.0-flash`).
 
 ## Development
 
 ```bash
 npm ci
 npm run dev
+npm run typecheck
 npm run build   # output in dist/
 ```
+
+Vite serves the frontend locally. The on-device forecast is available whenever there is enough data. Run `node --test scripts/check-forecast.mjs` to check the forecast model and mock the Agnes endpoint.
 
 ## License
 

@@ -3,6 +3,7 @@ export type Action =
   | { kind: 'fan'; value: number; mode: 'voltage' }
   | { kind: 'wood' }
   | { kind: 'damper'; value: '开' | '关' }
+  | { kind: 'door'; value: '留缝' | '关闭' }
 
 // Only explicitly marked readings are voltages, including 0 V.
 type LegacyFan = { kind: 'fan'; value: number; mode?: undefined }
@@ -16,7 +17,7 @@ export interface Firing {
 }
 
 export const labels = {
-  temperature: '温度', fan: '风机电压', wood: '添柴', damper: '闸板',
+  temperature: '温度', fan: '风机电压', wood: '添柴', damper: '闸板', door: '窑门',
 }
 
 export function legacyFan(entry: Entry) {
@@ -29,6 +30,10 @@ export function sameEntry(a: Entry, b: Entry) {
   return a.value === b.value && legacyFan(a) === legacyFan(b)
 }
 
+export function doorLabel(value: '留缝' | '关闭') {
+  return value === '留缝' ? '窑门留缝' : '关窑门'
+}
+
 export function describe(entry: Entry) {
   switch (entry.kind) {
     case 'temperature': return entry.value + ' °C'
@@ -36,6 +41,7 @@ export function describe(entry: Entry) {
       if (legacyFan(entry)) return '风机旧档位 ' + entry.value + (entry.value === 0 ? '（关）' : '')
       return entry.value ? '风机 ' + entry.value + 'V' : '风机关闭 0V'
     case 'wood': return '添柴'
+    case 'door': return doorLabel(entry.value)
     case 'damper': return '闸板' + (entry.value === '开' ? '打开' : '关闭')
   }
 }

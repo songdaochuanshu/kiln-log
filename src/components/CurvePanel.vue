@@ -8,7 +8,7 @@ import ExportActions from './ExportActions.vue'
 
 const props = defineProps<{
   firing: Firing; recordedId?: string; others: Firing[]; busy: boolean
-  forecast?: ChartForecast
+  forecast?: ChartForecast; forecastSource?: string
 }>()
 const emit = defineEmits<{ error: [message: string] }>()
 const canvas = ref<HTMLCanvasElement>()
@@ -64,8 +64,9 @@ watch([() => props.firing, other, () => props.forecast], draw, { flush: 'post' }
         <span :style="{ color: colors.wood }">▲ 添柴</span>
         <span :style="{ color: colors.fan }">■ 风机</span>
         <span :style="{ color: colors.damper }">◆ 闸板</span>
+        <span :style="{ color: colors.door }">○ 窑门</span>
         <span v-if="other" :style="{ color: colors.compare }">┄ 历史</span>
-        <span v-if="forecast" :style="{ color: colors.forecast }">┄ AI 预测</span>
+        <span v-if="forecast" :style="{ color: colors.forecast }">┄ {{ forecastSource }}预测</span>
       </div>
     </div>
     <small>从新建时或更早的首笔记录起计时。测温区间外的操作标在时间轴上。</small>

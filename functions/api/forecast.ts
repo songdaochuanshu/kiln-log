@@ -15,18 +15,17 @@ interface Env {
 
 interface EntryInput {
   minutesAgo: number
-  kind: 'temperature' | 'fan' | 'wood' | 'damper'
+  kind: 'temperature' | 'fan' | 'wood' | 'damper' | 'door'
   value?: number | string
+  fanMode?: 'voltage' | 'legacy'
 }
 
 interface ForecastInput {
-  name?: string
   entries: EntryInput[]
   local?: {
-    current?: number
-    ratePer10?: number
-    points?: { minutes: number; low: number; value: number; high: number }[]
-    targets?: { value: number; reached: boolean; minutes: number | null }[]
+    current: number
+    ratePer10: number
+    points: { minutes: number; low: number; high: number }[]
     unsettledReason?: string
   }
 }
@@ -34,7 +33,9 @@ interface ForecastInput {
 const DEFAULT_BASE_URL = 'https://apihub.agnes-ai.com/v1'
 const DEFAULT_MODEL = 'agnes-3.0-flash'
 const MAX_BODY_BYTES = 32768
-const MAX_ENTRIES = 80
+const MAX_ENTRIES = 60
+const HORIZONS = [10, 15, 30]
+const MAX_MINUTES_AGO = 144_000_000_000 // Full supported range of past application dates.
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -51,29 +52,90 @@ function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-function parseInput(raw: unknown): ForecastInput | undefined {
-  if (!raw || typeof raw !== 'object') return undefined
-  const input = raw as ForecastInput
-  if (!Array.isArray(input.entries) || input.entries.length > MAX_ENTRIES) return undefined
-  for (const entry of input.entries) {
-    if (!entry || typeof entry !== 'object') return undefined
-    if (!finite(entry.minutesAgo) || entry.minutesAgo < 0 || entry.minutesAgo > 60 * 72) return undefined
-    if (!['temperature', 'fan', 'wood', 'damper'].includes(entry.kind)) return undefined
-    if (entry.kind === 'temperature' && (!finite(entry.value) || entry.value < 0 || entry.value > 2000)) return undefined
-    if (entry.kind === 'fan' && entry.value !== undefined
-      && (!finite(entry.value) || entry.value < 0 || entry.value > 220)) return undefined
-    if (entry.kind === 'damper' && entry.value !== '开' && entry.value !== '关') return undefined
+function inRange(value: unknown, low: number, high: number): value is number {
+  return finite(value) && value >= low && value <= high
+}
+
+function integerInRange(value: unknown, max: number): value is number {
+  return inRange(value, 0, max) && Number.isInteger(value)
+}
+
+function validEntry(entry: EntryInput, previousAge: number) {
+  if (!entry || typeof entry !== 'object' || !inRange(entry.minutesAgo, 0, previousAge)) return false
+  if (entry.kind !== 'fan' && entry.fanMode !== undefined) return false
+  switch (entry.kind) {
+    case 'temperature': return integerInRange(entry.value, 2000)
+    case 'fan': return (entry.fanMode === 'voltage' || entry.fanMode === 'legacy')
+      && integerInRange(entry.value, entry.fanMode === 'legacy' ? 5 : 220)
+    case 'door': return entry.value === '留缝' || entry.value === '关闭'
+    case 'damper': return entry.value === '开' || entry.value === '关'
+    case 'wood': return entry.value === undefined
+    default: return false
   }
-  if (!input.entries.some(e => e.kind === 'temperature')) return undefined
+}
+
+function parseInput(raw: unknown): ForecastInput | undefined {
+  if (!raw || typeof raw !== 'object') return
+  const input = raw as ForecastInput
+  if (!Array.isArray(input.entries) || input.entries.length > MAX_ENTRIES) return
+  let previousAge = MAX_MINUTES_AGO
+  for (const entry of input.entries) {
+    if (!validEntry(entry, previousAge)) return
+    previousAge = entry.minutesAgo
+  }
+  if (!input.entries.some(e => e.kind === 'temperature')) return
+
+  const local = input.local
+  if (local !== undefined) {
+    if (!local || typeof local !== 'object'
+      || !integerInRange(local.current, 2000)
+      || !inRange(local.ratePer10, -60, 60)
+      || !Array.isArray(local.points) || local.points.length !== HORIZONS.length
+      || !local.points.every((p, i) => p && p.minutes === HORIZONS[i]
+        && integerInRange(p.low, 2000) && integerInRange(p.high, 2000) && p.low <= p.high)
+      || (local.unsettledReason !== undefined && !['刚添柴', '刚调风机', '刚动闸板', '刚关窑门', '窑门刚留缝'].includes(local.unsettledReason))) return
+  }
+
   return input
 }
 
+async function readInput(request: Request): Promise<ForecastInput | Response> {
+  if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    return json({ error: 'unsupported-media-type' }, 415)
+  }
+  if (Number(request.headers.get('content-length')) > MAX_BODY_BYTES) return json({ error: 'too-large' }, 413)
+  const reader = request.body?.getReader()
+  if (!reader) return json({ error: 'bad-json' }, 400)
+
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  let bytes = 0
+  let body = ''
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      bytes += value.byteLength
+      if (bytes > MAX_BODY_BYTES) {
+        void reader.cancel().catch(() => {})
+        return json({ error: 'too-large' }, 413)
+      }
+      body += decoder.decode(value, { stream: true })
+    }
+    return parseInput(JSON.parse(body + decoder.decode())) ?? json({ error: 'bad-input' }, 400)
+  } catch {
+    return json({ error: 'bad-json' }, 400)
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 function describe(entry: EntryInput) {
-  const when = entry.minutesAgo < 1 ? '刚刚' : Math.round(entry.minutesAgo) + '分钟前'
+  const when = entry.minutesAgo < 1 ? '基准时刻' : '基准前 ' + Math.round(entry.minutesAgo) + ' 分钟'
   switch (entry.kind) {
     case 'temperature': return `${when} 温度 ${entry.value}°C`
-    case 'fan': return `${when} 风机 ${entry.value ?? '?'}V`
+    case 'fan': return entry.fanMode === 'legacy' ? `${when} 风机旧档位 ${entry.value}` : `${when} 风机 ${entry.value}V`
     case 'wood': return `${when} 添柴`
+    case 'door': return `${when} 窑门${entry.value}`
     case 'damper': return `${when} 闸板${entry.value}`
   }
 }
@@ -81,8 +143,8 @@ function describe(entry: EntryInput) {
 function buildPrompt(input: ForecastInput) {
   const lines = input.entries.map(describe).join('\n')
   const local = input.local
-  const localText = local?.points?.length
-    ? `\n本机统计模型参考（趋势外推）：预计现在约 ${local.current ?? '?'}°C，升温速度约 ${local.ratePer10 ?? '?'}°C/10分钟，`
+  const localText = local
+    ? `\n本机统计模型参考（趋势外推）：基准时刻约 ${local.current}°C，近期升温趋势约 ${local.ratePer10}°C/10分钟，`
       + local.points.map(p => `${p.minutes}分钟后 ${p.low}–${p.high}°C`).join('，')
       + (local.unsettledReason ? `。注意：${local.unsettledReason}，趋势未稳。` : '。')
     : ''
@@ -94,13 +156,14 @@ function buildPrompt(input: ForecastInput) {
 - 添柴开门会先降温，关门开风机后仍然先降后升，要看 10–15 分钟趋势，不能按瞬时表显判断。
 - 釉成熟约 1220–1240°C，停火以火照（测温锥）为准，温度只是参考。
 - 闸板的作用随阶段变化，不要武断判断方向。
+- 点火初期窑门留缝，便于点火和排湿；约 500°C 后关窑门，窑膛密闭条件改变。刚关窑门时温度会先降，之后观察 10–15 分钟趋势，不要预测立刻大涨。刚留缝只放宽区间，不能据此判断升降。
 
 最近的烧制记录（从早到晚）：
 ${lines}
 ${localText}
 
-请结合记录和这座窑的脾气，预测接下来温度。要求：
-- 给 10、15、30 分钟后的温度区间（low/high，整数°C），区间要诚实反映不确定性，刚添柴/调风机/动闸板时区间放宽。
+请从记录所用的基准时刻向后预测。仅有一次测温时，用宽区间和低信心，缺少趋势依据时不要给到温时间。要求：
+- 给 10、15、30 分钟后的温度区间（low/high，整数°C），区间要诚实反映不确定性，刚添柴/调风机/动闸板/动窑门时区间放宽。
 - 估算到 1220°C 和 1240°C 还需要多少分钟（整数）；已经达到填 0；按当前趋势到不了填 null。
 - advice：一句窑边的实在话，接下来该注意什么（比如等趋势稳了再动风机、准备添柴、看火照），不超过 40 字，不要空话。
 - confidence：高/中/低。
@@ -128,83 +191,76 @@ function parseAiForecast(text: string, current: number): AiForecast | undefined 
   }
   if (!Array.isArray(raw.points)) return undefined
   const points: AiForecast['points'] = []
-  for (const minutes of [10, 15, 30]) {
+  for (const minutes of HORIZONS) {
     const point = raw.points.find(
       (p): p is Record<string, unknown> =>
         !!p && typeof p === 'object' && (p as Record<string, unknown>).minutes === minutes,
     )
-    if (!point || !finite(point.low) || !finite(point.high)) return undefined
-    // Keep the model honest: a half hour cannot move this kiln by hundreds
-    // of degrees, and the interval must contain its own centre.
-    const low = Math.round(clamp(point.low, Math.max(0, current - 160), current + 200))
-    const high = Math.round(clamp(point.high, Math.max(0, current - 160), current + 220))
-    if (high < low) return undefined
-    points.push({ minutes, low, high: Math.max(high, low + 5) })
+    if (!point || !finite(point.low) || !finite(point.high) || point.high < point.low) return
+    const min = Math.max(0, current - 160)
+    const max = Math.min(2000, current + 220)
+    const low = Math.round(clamp(point.low, min, max - 5))
+    const high = Math.round(clamp(point.high, low + 5, max))
+    points.push({ minutes, low, high })
   }
   const eta = (value: unknown) =>
     value === null ? null : finite(value) ? Math.round(clamp(value, 0, 240)) : undefined
   const eta1220 = eta(raw.eta1220)
   const eta1240 = eta(raw.eta1240)
   if (eta1220 === undefined || eta1240 === undefined) return undefined
-  const advice = typeof raw.advice === 'string' ? raw.advice.trim().slice(0, 80) : ''
-  const confidence = ['高', '中', '低'].includes(raw.confidence as string)
-    ? raw.confidence as string : '中'
+  const advice = typeof raw.advice === 'string' ? raw.advice.trim().slice(0, 40) : ''
+  const confidence = raw.confidence
+  if (!advice || (confidence !== '高' && confidence !== '中' && confidence !== '低')) return
   return { points, eta1220, eta1240, advice, confidence }
 }
 
 export async function onRequestPost(context: { request: Request; env: Env }) {
   const { request, env } = context
-  // Browsers send Origin on POST; only serve the journal's own pages.
-  const origin = request.headers.get('origin')
-  if (origin) {
-    try {
-      if (new URL(origin).host !== new URL(request.url).host) return json({ error: 'forbidden' }, 403)
-    } catch {
-      return json({ error: 'forbidden' }, 403)
-    }
+  if (request.headers.get('origin') !== new URL(request.url).origin) {
+    return json({ error: 'forbidden' }, 403)
   }
-  if (!env.AGNES_API_KEY) return json({ error: 'ai-not-configured' }, 503)
 
-  const body = await request.text()
-  if (body.length > MAX_BODY_BYTES) return json({ error: 'too-large' }, 413)
-  let parsed: unknown
+  const input = await readInput(request)
+  if (input instanceof Response) return input
+  const key = env.AGNES_API_KEY?.trim()
+  if (!key) return json({ error: 'ai-not-configured' }, 503)
+
+  const temperatures = input.entries.filter(e => e.kind === 'temperature')
+  const current = input.local?.current ?? Number(temperatures.at(-1)?.value)
+  const baseUrl = (env.AGNES_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, '')
+  const model = env.AGNES_MODEL?.trim() || DEFAULT_MODEL
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 25000)
   try {
-    parsed = JSON.parse(body)
-  } catch {
-    return json({ error: 'bad-json' }, 400)
-  }
-  const input = parseInput(parsed)
-  if (!input) return json({ error: 'bad-input' }, 400)
-
-  const lastTemperature = [...input.entries].reverse().find(e => e.kind === 'temperature')
-  const current = finite(input.local?.current) ? input.local.current : Number(lastTemperature?.value ?? 0)
-  const baseUrl = (env.AGNES_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, '')
-  const model = env.AGNES_MODEL || DEFAULT_MODEL
-
-  let response: Response
-  try {
-    response = await fetch(baseUrl + '/chat/completions', {
+    const response = await fetch(baseUrl + '/chat/completions', {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'content-type': 'application/json',
-        authorization: 'Bearer ' + env.AGNES_API_KEY,
+        authorization: 'Bearer ' + key,
       },
       body: JSON.stringify({
         model,
         temperature: 0.2,
         messages: [{ role: 'user', content: buildPrompt(input) }],
       }),
-      signal: AbortSignal.timeout(25000),
+      signal: controller.signal,
     })
-  } catch {
-    return json({ error: 'ai-unreachable' }, 502)
-  }
-  if (!response.ok) return json({ error: 'ai-error', status: response.status }, 502)
+    if (!response.ok) return json({ error: 'ai-error', status: response.status }, 502)
 
-  const data = await response.json().catch(() => undefined) as
-    { choices?: { message?: { content?: string } }[] } | undefined
-  const text = data?.choices?.[0]?.message?.content
-  const forecast = typeof text === 'string' ? parseAiForecast(text, current) : undefined
-  if (!forecast) return json({ error: 'ai-bad-output' }, 502)
-  return json({ ...forecast, model, provider: 'agnes' })
+    const data = await response.json().catch(reason => {
+      if (controller.signal.aborted) throw reason
+    }) as { choices?: { message?: { content?: unknown } }[] } | undefined
+    const text = data?.choices?.[0]?.message?.content
+    const forecast = typeof text === 'string' ? parseAiForecast(text, current) : undefined
+    if (!forecast) return json({ error: 'ai-bad-output' }, 502)
+    if (temperatures.length === 1) forecast.confidence = '低'
+    return json({ ...forecast, model, provider: 'agnes' })
+  } catch {
+    return controller.signal.aborted
+      ? json({ error: 'ai-timeout' }, 504)
+      : json({ error: 'ai-unreachable' }, 502)
+  } finally {
+    clearTimeout(timeout)
+  }
 }

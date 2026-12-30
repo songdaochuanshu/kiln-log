@@ -23,6 +23,7 @@ function validEntry(entry: Entry) {
     case 'fan':
       if (entry.mode !== undefined && entry.mode !== 'voltage') return false
       return Number.isInteger(entry.value) && entry.value >= 0 && entry.value <= (entry.mode ? 220 : 5)
+    case 'door': return entry.value === '留缝' || entry.value === '关闭'
     case 'damper': return entry.value === '开' || entry.value === '关'
     case 'wood': return true
     default: return false

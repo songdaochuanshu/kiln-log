@@ -69,6 +69,10 @@ function submit() {
       <button v-for="delta in [-50, -10, 10, 50]" :key="delta" type="button"
         :disabled="invalid" @click="step(delta)">{{ delta > 0 ? '+' : '−' }}{{ Math.abs(delta) }}</button>
     </div>
+    <div class="fine steps" role="group" aria-label="细调温度">
+      <button v-for="delta in [-5, -2, -1, 1, 2, 5]" :key="delta" type="button"
+        :disabled="invalid" @click="step(delta)">{{ delta > 0 ? '+' : '−' }}{{ Math.abs(delta) }}</button>
+    </div>
     <button type="submit" class="primary" :disabled="busy || !digits || invalid"><Check /> 记录温度</button>
   </form>
 </template>
@@ -106,7 +110,9 @@ form { display: grid; gap: 10px; }
 .keypad { grid-template-columns: repeat(3, 1fr); }
 .keypad button { font-size: 25px; min-height: 56px; }
 .steps button { font: 600 21px var(--meter); }
-.four button { padding-inline: 0; }
+.fine { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.fine button { min-width: 0; font-size: 18px; }
+.four button, .fine button { padding-inline: 0; }
 .presets button { color: #77351e; background: var(--clay); border-color: #ceab8d; font-size: 17px; }
 .primary { min-height: 60px; font-size: 20px; }
 p { color: var(--ember); margin: 0; }

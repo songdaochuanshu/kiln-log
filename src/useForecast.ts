@@ -1,24 +1,32 @@
 import { computed, onUnmounted, ref, watch, type ComputedRef } from 'vue'
 import { forecast, type Forecast } from './lib/forecast'
-import type { Firing } from './lib/firing'
+import { legacyFan, type Entry, type Firing } from './lib/firing'
 
-export interface AiForecast {
+interface AiResult {
   points: { minutes: number; low: number; high: number }[]
   eta1220: number | null
   eta1240: number | null
   advice: string
   confidence: string
-  model: string
 }
 
-export type AiState = 'idle' | 'loading' | 'ready' | 'error'
+export interface AiForecast extends AiResult {
+  anchorAt: number
+  current: number
+}
 
-/**
- * Local forecast updates instantly on every entry; while recording, each
- * new entry also asks Agnes for an AI forecast through /api/forecast.
- * The local result stays on screen until Agnes answers, and remains the
- * fallback when offline or when Agnes does not respond.
- */
+export type AiState = 'idle' | 'loading' | 'ready' | 'offline' | 'error'
+
+function recentEntries(entries: Entry[], anchorAt: number) {
+  const past = entries.filter(entry => entry.at <= anchorAt)
+  const recent = past.slice(-60)
+  if (!recent.some(entry => entry.kind === 'temperature')) {
+    const temperature = past.reverse().find(entry => entry.kind === 'temperature')
+    if (temperature) recent.splice(0, 1, temperature)
+  }
+  return recent
+}
+
 export function useForecast(
   active: ComputedRef<Firing | undefined>,
   others: ComputedRef<Firing[]>,
@@ -30,80 +38,98 @@ export function useForecast(
   const aiUpdatedAt = ref<number>()
   let debounce: number | undefined
   let controller: AbortController | undefined
-  let requestedEntryId: string | undefined
+
+  function cancel() {
+    window.clearTimeout(debounce)
+    controller?.abort()
+    controller = undefined
+  }
 
   const tick = window.setInterval(() => { now.value = Date.now() }, 30000)
   onUnmounted(() => {
     window.clearInterval(tick)
-    window.clearTimeout(debounce)
-    controller?.abort()
+    cancel()
   })
 
   const local = computed<Forecast | undefined>(() =>
     active.value ? forecast(active.value, others.value, now.value) : undefined)
 
-  async function requestAi(firing: Firing, entryId: string) {
+  async function requestAi(firing: Firing) {
+    now.value = Date.now()
     const base = local.value
-    if (!base || base.status !== 'ready') return
-    controller?.abort()
-    controller = new AbortController()
-    aiState.value = 'loading'
-    const at = Date.now()
+    if (base?.current === undefined) {
+      aiState.value = 'idle'
+      return
+    }
+
+    const request = new AbortController()
+    controller = request
+    const timeout = window.setTimeout(() => request.abort(), 30000)
     try {
-      const response = await fetch('api/forecast', {
+      const response = await fetch(new URL('api/forecast', document.baseURI), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        signal: controller.signal,
+        signal: request.signal,
         body: JSON.stringify({
-          name: firing.name.slice(0, 40),
-          entries: firing.entries.slice(-60).map(entry => ({
-            minutesAgo: Math.max(0, (at - entry.at) / 60000),
+          entries: recentEntries(firing.entries, base.anchorAt).map(entry => ({
+            minutesAgo: (base.anchorAt - entry.at) / 60000,
             kind: entry.kind,
             value: entry.kind === 'wood' ? undefined : entry.value,
+            fanMode: entry.kind === 'fan' ? (legacyFan(entry) ? 'legacy' : 'voltage') : undefined,
           })),
-          local: {
+          local: base.status === 'ready' ? {
             current: base.current,
             ratePer10: base.ratePer10,
-            points: base.points.map(p => ({
-              minutes: p.minutes, low: p.low, value: p.value, high: p.high,
-            })),
-            targets: base.targets,
+            points: base.points.map(({ minutes, low, high }) => ({ minutes, low, high })),
             unsettledReason: base.unsettledReason,
-          },
+          } : undefined,
         }),
       })
       if (!response.ok) throw new Error('forecast ' + response.status)
-      const data = await response.json() as AiForecast
-      if (requestedEntryId !== entryId) return
-      ai.value = data
+      const data = await response.json() as AiResult
+      if (!Array.isArray(data?.points) || data.points.length !== 3
+        || !data.points.every((point, i) => point && point.minutes === [10, 15, 30][i]
+          && Number.isFinite(point.low) && Number.isFinite(point.high)
+          && point.low >= 0 && point.high <= 2000 && point.low <= point.high)) {
+        throw new Error('bad forecast')
+      }
+      if (controller !== request) return
+      ai.value = { ...data, anchorAt: base.anchorAt, current: base.current }
       aiState.value = 'ready'
       aiUpdatedAt.value = Date.now()
-    } catch (reason) {
-      if ((reason as Error)?.name === 'AbortError') return
-      if (requestedEntryId !== entryId) return
-      aiState.value = 'error'
+    } catch {
+      if (controller === request) aiState.value = navigator.onLine ? 'error' : 'offline'
+    } finally {
+      window.clearTimeout(timeout)
+      if (controller === request) controller = undefined
     }
   }
 
   watch(
-    () => [active.value?.id, active.value?.entries.at(-1)?.id, recording.value] as const,
-    ([firingId, entryId, isRecording], previous) => {
-      now.value = Date.now()
-      if (previous && firingId !== previous[0]) {
+    [() => active.value?.id, () => active.value?.entries, recording],
+    ([id, entries, isRecording], [previousId, previousEntries]) => {
+      const changed = id !== previousId || entries !== previousEntries
+      if (changed) {
+        cancel()
         ai.value = undefined
         aiState.value = 'idle'
         aiUpdatedAt.value = undefined
-        requestedEntryId = undefined
       }
+      if (aiState.value !== 'idle') return
+
+      now.value = Date.now()
       const firing = active.value
-      if (!firing || !isRecording || !entryId || entryId === requestedEntryId) return
-      // Opening an old record should not spend an AI call; a fresh entry
-      // always does. That is the deal: every record gets a new forecast.
-      const lastAt = firing.entries.at(-1)?.at ?? 0
-      if (Date.now() - lastAt > 60 * 60000) return
-      requestedEntryId = entryId
-      window.clearTimeout(debounce)
-      debounce = window.setTimeout(() => { void requestAi(firing, entryId) }, 500)
+      if (!firing || local.value?.current === undefined) return
+      // History edits still need a refresh, even when the firing is no longer live.
+      const modified = changed && id === previousId
+      if (!modified && (!isRecording || local.value.stale)) return
+      if (!navigator.onLine) {
+        aiState.value = 'offline'
+        return
+      }
+
+      aiState.value = 'loading'
+      debounce = window.setTimeout(() => { void requestAi(firing) }, 500)
     },
     { immediate: true },
   )
