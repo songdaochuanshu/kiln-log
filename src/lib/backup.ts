@@ -5,12 +5,12 @@ export function backupFile(firings: Firing[]) {
   return new Blob([json], { type: 'application/json' })
 }
 
-function validId(id: string) {
+export function validId(id: unknown): id is string {
   return typeof id === 'string' && /^\d+(-\d+){3}$/.test(id)
 }
 
-function validTime(at: number) {
-  if (!Number.isSafeInteger(at)) return false
+export function validTime(at: unknown): at is number {
+  if (typeof at !== 'number' || !Number.isSafeInteger(at)) return false
   const year = new Date(at).getFullYear()
   return year >= 1 && year <= 9999
 }
@@ -35,10 +35,12 @@ function uniqueIds(items: { id: string }[]) {
   return new Set(items.map(item => item.id)).size === items.length
 }
 
-function validFiring(firing: Firing) {
+export function validFiring(firing: Firing) {
   if (!firing || !validId(firing.id) || !validTime(firing.started)) return false
   if (typeof firing.name !== 'string' || !firing.name.trim() || firing.name.length > 40) return false
   if (typeof firing.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(firing.date)) return false
+  if (firing.deleted !== undefined && firing.deleted !== false) return false
+  if (firing.updatedAt !== undefined && !validTime(firing.updatedAt)) return false
   const nodes = firing.remindedNodes
   if (nodes !== undefined && (!Array.isArray(nodes) || !nodes.every(node =>
     Number.isInteger(node) && node >= 0 && node <= 2000) || new Set(nodes).size !== nodes.length)) return false

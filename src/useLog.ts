@@ -2,6 +2,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { describe, lastUpdate, type Action, type Entry, type Firing } from './lib/firing'
 import { append, createFiring, loadFirings, newId, removeFiring, restoreFirings, reviseEntry } from './lib/storage'
 import type { NodeReminder } from './lib/reminders'
+import { useSync } from './useSync'
 
 type NoticeArea = 'backup' | 'home' | 'recorder' | 'fan' | 'timeline'
 
@@ -15,6 +16,13 @@ export function useLog() {
   const saving = ref(0)
   const active = computed(() => firings.value.find(f => f.id === route.value.split('/')[1]))
   const recording = computed(() => route.value.startsWith('#record/'))
+  const sync = useSync(computed(() => status.value === 'ready'), merged => {
+    const current = new Map(firings.value.map(firing => [firing.id, firing]))
+    firings.value = merged.map(firing => {
+      const previous = current.get(firing.id)
+      return previous && JSON.stringify(previous) === JSON.stringify(firing) ? previous : firing
+    }).sort((a, b) => lastUpdate(b) - lastUpdate(a))
+  })
   let timer: number
 
   function notify(area: NoticeArea, text: string, entryId?: string) {
@@ -55,6 +63,7 @@ export function useLog() {
     saving.value++
     try {
       await write()
+      sync.localChanged()
     } catch (reason) {
       message.value = {}
       error.value = reason instanceof Error && /已删除|已被修改|已点火/.test(reason.message)
@@ -130,11 +139,11 @@ export function useLog() {
   function discard(firing: Firing) {
     if (!window.confirm('删除「' + firing.name + '」和其中的全部记录？此操作无法撤销。')) return
     return save(async () => {
-      await removeFiring(firing.id)
+      await removeFiring(firing.id, sync.keepDeletions())
       firings.value = firings.value.filter(f => f.id !== firing.id)
       notify('home', '已删除烧制')
     })
   }
 
-  return { active, recording, status, saving, firings, message, error, reminders, dismissReminders, start, record, insert, revise, restore, discard }
+  return { active, recording, status, saving, firings, message, error, reminders, dismissReminders, start, record, insert, revise, restore, discard, sync }
 }
