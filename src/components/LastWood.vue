@@ -4,7 +4,7 @@ import { clock, type lastWoodTime } from '../lib/firing'
 import type { WoodCycles } from '../lib/woodCycles'
 import FiringGlyph from './FiringGlyph.vue'
 
-const props = defineProps<{ lastWood: ReturnType<typeof lastWoodTime>; cycles: WoodCycles }>()
+const props = defineProps<{ lastWood: ReturnType<typeof lastWoodTime>; cycles: WoodCycles; stallMinutes?: number; stallTemperature?: number }>()
 const previous = computed(() => props.cycles.previous)
 const prediction = computed(() => props.cycles.prediction)
 
@@ -33,7 +33,8 @@ function signed(value: number) {
       <p v-else class="cycle">上轮测温不足，暂无法计算</p>
       <p v-if="prediction" class="cycle prediction">
         <strong>本轮预计净升 {{ signed(prediction.gainLow) }}～{{ signed(prediction.gainHigh) }}℃</strong>
-        <span>峰值约 {{ prediction.peak }}℃ · {{ prediction.minutesUntilWood ? '约 ' + prediction.minutesUntilWood + ' 分钟后添下一轮' : '已到常见添柴间隔' }}</span>
+        <span v-if="stallMinutes !== undefined">峰值约 {{ stallTemperature }}℃ · {{ stallMinutes ? '约 ' + stallMinutes + ' 分钟后升不动，该添柴' : '已经升不动了，该添柴' }}</span>
+        <span v-else>峰值约 {{ prediction.peak }}℃ · {{ prediction.minutesUntilWood ? '约 ' + prediction.minutesUntilWood + ' 分钟后添下一轮' : '已到常见添柴间隔' }}</span>
       </p>
     </template>
   </div>

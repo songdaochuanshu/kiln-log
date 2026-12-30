@@ -50,6 +50,10 @@ export interface Forecast {
   gapMinutes: number
   /** True when the record is old and the forecast is anchored at its end. */
   stale: boolean
+  /** Minutes until this charge of wood stops pushing the temperature up. */
+  stallMinutes?: number
+  /** Predicted temperature when it stalls — the peak of this charge. */
+  stallTemperature?: number
 }
 
 type Reading = Extract<Entry, { kind: 'temperature' }>
@@ -336,6 +340,21 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
     return { value, reached: false, minutes }
   })
 
+  // One model for everything: the same S-curve that predicts the temperature
+  // also says when this charge runs out — when the next 5 minutes gain
+  // almost nothing, it is time to stoke, and that temperature is the peak.
+  let stallMinutes: number | undefined
+  let stallTemperature: number | undefined
+  if (slope > 0 && !stale) {
+    for (let m = 0; m <= 90; m++) {
+      if (centreAt(m + 5) - centreAt(m) < 1.5) {
+        stallMinutes = m
+        stallTemperature = Math.round(centreAt(m))
+        break
+      }
+    }
+  }
+
   const half30 = halfWidth(30)
   const confidence = gapMinutes > 30 || half30 > 45 ? '低' : half30 > 28 ? '中' : '高'
 
@@ -355,5 +374,7 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
     historySegments: history.slope !== undefined ? history.segments : 0,
     gapMinutes: Math.round(gapMinutes),
     stale,
+    stallMinutes,
+    stallTemperature,
   }
 }
