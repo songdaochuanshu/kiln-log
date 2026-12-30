@@ -4,9 +4,8 @@ import { clock, type lastWoodTime } from '../lib/firing'
 import type { WoodCycles } from '../lib/woodCycles'
 import FiringGlyph from './FiringGlyph.vue'
 
-const props = defineProps<{ lastWood: ReturnType<typeof lastWoodTime>; cycles: WoodCycles; stallMinutes?: number; stallTemperature?: number }>()
+const props = defineProps<{ lastWood: ReturnType<typeof lastWoodTime>; cycles: WoodCycles; stallMinutes?: number; peakTemperature?: number; nextWoodAt?: number }>()
 const previous = computed(() => props.cycles.previous)
-const prediction = computed(() => props.cycles.prediction)
 
 function signed(value: number) {
   return value > 0 ? '+' + value : String(value)
@@ -24,19 +23,21 @@ function signed(value: number) {
       </template>
       <strong v-else>还没记添柴</strong>
     </p>
-    <p v-if="!cycles.enoughWood" class="cycle">再记一轮添柴就能算</p>
+    <p v-if="!cycles.enoughWood" class="cycle">再记一次添柴可查看上轮实测</p>
     <template v-else>
       <p v-if="previous" class="cycle previous">
         <strong>上轮添柴 {{ clock(previous.startAt).slice(0, 5) }}→{{ clock(previous.endAt).slice(0, 5) }}</strong>
         <span>净升 {{ signed(previous.gain) }}℃ · {{ Math.round(previous.minutes) }} 分钟（最低 {{ previous.lowest }}℃）</span>
       </p>
       <p v-else class="cycle">上轮测温不足，暂无法计算</p>
-      <p v-if="prediction" class="cycle prediction">
-        <strong>本轮预计净升 {{ signed(prediction.gainLow) }}～{{ signed(prediction.gainHigh) }}℃</strong>
-        <span v-if="stallMinutes !== undefined">峰值约 {{ stallTemperature }}℃ · {{ stallMinutes ? '约 ' + stallMinutes + ' 分钟后升不动，该添柴' : '已经升不动了，该添柴' }}</span>
-        <span v-else>峰值约 {{ prediction.peak }}℃ · {{ prediction.minutesUntilWood ? '约 ' + prediction.minutesUntilWood + ' 分钟后添下一轮' : '已到常见添柴间隔' }}</span>
-      </p>
     </template>
+    <p v-if="peakTemperature !== undefined" class="cycle">
+      <strong>本轮预计峰值 {{ peakTemperature }}℃</strong>
+      <span v-if="stallMinutes !== undefined">
+        {{ stallMinutes ? '约 ' + stallMinutes + ' 分钟后升不动' : '预计已升不动' }}
+        <template v-if="nextWoodAt !== undefined">（{{ clock(nextWoodAt).slice(0, 5) }}）</template>
+      </span>
+    </p>
   </div>
 </template>
 

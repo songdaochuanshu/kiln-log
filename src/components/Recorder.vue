@@ -20,7 +20,7 @@ const props = defineProps<{
   localForecast?: Forecast; ai?: AiForecast; aiState: AiState; aiUpdatedAt?: number; aiError?: string
 }>()
 const emit = defineEmits<{
-  record: [action: Action, reset?: () => void, calibration?: import('../lib/firing').Calibration]; dismissReminders: []; dismissMissedWood: []; backfillMissedWood: []
+  record: [action: Action, reset?: () => void, usedPrediction?: boolean]; dismissReminders: []; dismissMissedWood: []; backfillMissedWood: []
 }>()
 const fan = computed(() => latest(props.firing, 'fan'))
 const currentVoltage = computed(() => fan.value && !legacyFan(fan.value) ? fan.value.value : undefined)
@@ -55,15 +55,13 @@ function recordVoltage(value: number) {
 
 <template>
   <section class="recorder" aria-label="窑边记录">
-    <LastWood :last-wood="lastWood" :cycles="cycles" :stall-minutes="localForecast?.stallMinutes" :stall-temperature="localForecast?.stallTemperature" />
+    <LastWood :last-wood="lastWood" :cycles="cycles" :stall-minutes="localForecast?.stallMinutes" :peak-temperature="localForecast?.peakTemperature"
+      :next-wood-at="localForecast?.stallMinutes === undefined ? undefined : localForecast.anchorAt + localForecast.stallMinutes * 60000" />
     <TemperaturePad :busy="busy" :last="latest(firing, 'temperature')?.value"
-      :predicted="localForecast?.status === 'ready' && !localForecast.stale ? Math.round(localForecast.current) : undefined"
-      @submit="(value, reset, used) => $emit('record', { kind: 'temperature', value }, reset,
-        localForecast?.status === 'ready' && !localForecast.stale
-          ? { at: Date.now(), predicted: Math.round(localForecast.current), actual: value, used }
-          : undefined)" />
+      :predicted="localForecast?.status === 'ready' && !localForecast.stale ? localForecast.current : undefined"
+      @submit="(value, reset, used) => emit('record', { kind: 'temperature', value }, reset, used)" />
     <FiringReminders :firing="firing" :forecast="localForecast" :reminders="reminders" :stoke="stoke"
-      :missed-wood="missedWood" :busy="busy" :wood-prediction="cycles.prediction" @dismiss="emit('dismissReminders')"
+      :missed-wood="missedWood" :busy="busy" @dismiss="emit('dismissReminders')"
       @dismiss-missed-wood="emit('dismissMissedWood')" @backfill-missed-wood="emit('backfillMissedWood')" />
     <div class="quick">
       <button :disabled="busy" class="wood" @click="$emit('record', { kind: 'wood' })"><FiringGlyph kind="wood" /> 添柴</button>
@@ -84,8 +82,8 @@ function recordVoltage(value: number) {
     </div>
     <small class="feedback" role="status"><span v-if="message" :key="message">{{ message }}</span></small>
     <ForecastPanel :local="localForecast" :ai="ai" :ai-state="aiState" :ai-updated-at="aiUpdatedAt" :ai-error="aiError"
-      :last-wood="lastWood" :wood-cycles="cycles" />
-    <ForecastVerification :firing="firing" :now="now" />
+      />
+    <ForecastVerification :firing="firing" :now="now" :correction="localForecast?.appliedCorrection" />
     <div class="row">
       <h2><FiringGlyph kind="fan" /> 风机电压</h2>
       <small>{{ fan ? describe(fan) : '未设置' }}</small>

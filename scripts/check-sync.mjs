@@ -103,6 +103,22 @@ test('a deletion survives a stale copy and an offline edit of that copy', async 
   assert.deepEqual(await exchange(db, []), [deleted])
 })
 
+test('comparison data follows the winning entry revision through sync', async t => {
+  const db = mockD1(t)
+  const reading = { id: '1-2-3-4', at: now, kind: 'temperature', value: 650 }
+  const sample = { entryId: reading.id, at: now, predicted: 630, basePrediction: 625, actual: 650, used: false }
+  const row = firing('2-1-1-1', { entries: [reading], calibrations: [sample] })
+  assert.deepEqual(await exchange(db, [row]), [row])
+  assert.deepEqual(await exchange(db, []), [row])
+
+  // An older client may change the entry without updating the comparison.
+  const edited = { ...row, updatedAt: now + 1, entries: [{ ...reading, value: 640 }] }
+  assert.deepEqual(await exchange(db, [edited]), [{ ...edited, calibrations: [{ ...sample, actual: 640 }] }])
+  const deleted = { ...edited, updatedAt: now + 2, entries: [] }
+  assert.deepEqual(await exchange(db, [deleted]), [{ ...deleted, calibrations: [] }])
+  assert.deepEqual(await exchange(db, [row]), [{ ...deleted, calibrations: [] }])
+})
+
 test('rejects wrong or missing authorization, foreign origins and malformed data before accessing D1', async () => {
   const db = { prepare: () => assert.fail('invalid requests must not access D1') }
   const row = firing('1-1-1-1')
@@ -134,7 +150,7 @@ test('client uploads legacy firings on demand, preserves in-flight local edits, 
   const db = mockD1(t)
   const local = new Map()
   const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const window = Object.assign(new EventTarget(), { setTimeout, clearTimeout })
+  const window = Object.assign(new EventTarget(), { setTimeout, clearTimeout, setInterval, clearInterval })
   let online = true
   let fail = false
   let releaseReply

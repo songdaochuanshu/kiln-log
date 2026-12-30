@@ -1,12 +1,4 @@
-// AI temperature forecast for the wood kiln journal.
-//
-// The browser sends the recent firing record after every entry; this
-// function asks Agnes (OpenAI-compatible) for a structured forecast and
-// validates the numbers before returning them. The API key lives only in
-// the Pages project's secret environment variable, never in the repo or
-// the browser. The prompt is built here from structured fields only, so
-// callers cannot turn the endpoint into a general chat proxy.
-
+// Optional kiln commentary. Only validated log data enters the prompt.
 interface Env {
   AGNES_API_KEY?: string
   AGNES_BASE_URL?: string
@@ -49,10 +41,6 @@ function json(body: unknown, status = 200) {
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
   })
-}
-
-function clamp(value: number, low: number, high: number) {
-  return Math.min(high, Math.max(low, value))
 }
 
 function finite(value: unknown): value is number {
@@ -157,13 +145,13 @@ function buildPrompt(input: ForecastInput) {
     ? `\n本机统计模型参考（趋势外推）：基准时刻约 ${local.current}°C，近期升温趋势约 ${local.ratePer10}°C/10分钟，`
       + local.points.map(p => `${p.minutes}分钟后 ${p.low}–${p.high}°C`).join('，')
       + (local.unsettledReason ? `。注意：${local.unsettledReason}，趋势未稳。` : '。')
-      + (local.bias ? `\n校准反馈：本场此前预测平均偏差 ${local.bias > 0 ? '+' : ''}${Math.round(local.bias)}°C（正=实际比预测高，预测偏低），请据此修正本次区间。` : '')
+      + (local.bias ? `\n校准反馈：本场此前预测平均偏差 ${local.bias > 0 ? '+' : ''}${Math.round(local.bias)}°C（正=实际比预测高，预测偏低），仅用于解释趋势。` : '')
     : ''
-  return `你是一位柴烧汝瓷的老窑工，正在帮窑边的人预测窑温。
+  return `你是一位柴烧汝瓷的老窑工，正在解释窑边的实测和本机趋势。
 
 这座窑的实际情况：
 - 半方马蹄窑，两个添柴口，三个人烧，风机是可控硅调速器，记录的数值是输出电压（0–220V），不是转速。
-- 650°C 左右开始架风机，1000°C 上下风机推到 200V 左右。
+- 650°C 左右开始架风机，1020°C 还原合闸板，风机调至 200V。
 - 一把柴的升温是 S 形：刚添柴柴还没烧透，温度先降；然后慢慢升；燃烧充分后升得快；柴烧少了又慢下来，最后停住甚至掉头。不添柴不会一直按当前速度爬。
 - 添柴开门会先降温，关门开风机后仍然先降后升，要看 10–15 分钟趋势，不能按瞬时表显判断。
 - 釉成熟约 1220–1240°C，停火以火照（测温锥）为准，温度只是参考。
@@ -175,56 +163,25 @@ function buildPrompt(input: ForecastInput) {
 ${lines}
 ${localText}
 
-请从记录所用的基准时刻向后预测。仅有一次测温时，用宽区间和低信心，缺少趋势依据时不要给到温时间。要求：
-- 给 10、15、30 分钟后的温度区间（low/high，整数°C），区间要诚实反映不确定性，刚添柴/调风机/动闸板/动窑门时区间放宽。
-- 估算到 1220°C 和 1240°C 还需要多少分钟（整数）；已经达到填 0；按当前趋势到不了填 null。
-- advice：一句窑边的实在话，接下来该注意什么（比如等趋势稳了再动风机、准备添柴、看火照），不超过 40 字，不要空话。
-- confidence：高/中/低。
-只输出 JSON，不要解释，格式：
-{"points":[{"minutes":10,"low":0,"high":0},{"minutes":15,"low":0,"high":0},{"minutes":30,"low":0,"high":0}],"eta1220":0,"eta1240":0,"advice":"","confidence":"中"}`
+解释实测走势或给一句窑边观察建议，不超过 40 字。不要给温度、时间、数值、区间或到温预测。
+如果走势提示可能漏记添柴、风机或闸板操作，给出对应提示类型。证据不足时填 null。
+只输出 JSON，格式为 {"advice":"","possibleMissing":null}。possibleMissing 可为 "wood"、"fan"、"damper" 或 null。`
 }
 
-interface AiForecast {
-  points: { minutes: number; low: number; high: number }[]
-  eta1220: number | null
-  eta1240: number | null
-  advice: string
-  confidence: string
-}
-
-function parseAiForecast(text: string, current: number): AiForecast | undefined {
+function parseAdvice(text: string) {
   const start = text.indexOf('{')
   const end = text.lastIndexOf('}')
-  if (start < 0 || end <= start) return undefined
-  let raw: Record<string, unknown>
+  if (start < 0 || end <= start) return
   try {
-    raw = JSON.parse(text.slice(start, end + 1))
+    const raw = JSON.parse(text.slice(start, end + 1)) as Record<string, unknown> | null
+    const advice = typeof raw?.advice === 'string' ? raw.advice.trim() : ''
+    if (!advice || advice.length > 40 || /[\p{N}°℃℉]|[零〇一二两三四五六七八九十百千]+[度分秒伏]/u.test(advice)) return
+    const possibleMissing = raw?.possibleMissing
+    if (possibleMissing !== null && possibleMissing !== 'wood' && possibleMissing !== 'fan' && possibleMissing !== 'damper') return
+    return { advice, possibleMissing }
   } catch {
-    return undefined
+    return
   }
-  if (!Array.isArray(raw.points)) return undefined
-  const points: AiForecast['points'] = []
-  for (const minutes of HORIZONS) {
-    const point = raw.points.find(
-      (p): p is Record<string, unknown> =>
-        !!p && typeof p === 'object' && (p as Record<string, unknown>).minutes === minutes,
-    )
-    if (!point || !finite(point.low) || !finite(point.high) || point.high < point.low) return
-    const min = Math.max(0, current - 160)
-    const max = Math.min(2000, current + 220)
-    const low = Math.round(clamp(point.low, min, max - 5))
-    const high = Math.round(clamp(point.high, low + 5, max))
-    points.push({ minutes, low, high })
-  }
-  const eta = (value: unknown) =>
-    value === null ? null : finite(value) ? Math.round(clamp(value, 0, 240)) : undefined
-  const eta1220 = eta(raw.eta1220)
-  const eta1240 = eta(raw.eta1240)
-  if (eta1220 === undefined || eta1240 === undefined) return undefined
-  const advice = typeof raw.advice === 'string' ? raw.advice.trim().slice(0, 40) : ''
-  const confidence = raw.confidence
-  if (!advice || (confidence !== '高' && confidence !== '中' && confidence !== '低')) return
-  return { points, eta1220, eta1240, advice, confidence }
 }
 
 export async function onRequestPost(context: { request: Request; env: Env }) {
@@ -248,8 +205,6 @@ async function handlePost(context: { request: Request; env: Env }) {
   const key = env.AGNES_API_KEY?.trim()
   if (!key) return json({ error: 'ai-not-configured' }, 503)
 
-  const temperatures = input.entries.filter(e => e.kind === 'temperature')
-  const current = input.local?.current ?? Number(temperatures.at(-1)?.value)
   const prompt = buildPrompt(input)
   const providers = [
     {
@@ -307,9 +262,8 @@ async function handlePost(context: { request: Request; env: Env }) {
           return undefined
         }) as { choices?: { message?: { content?: unknown } }[] } | undefined
         const text = data?.choices?.[0]?.message?.content
-        const forecast = typeof text === 'string' ? parseAiForecast(text, current) : undefined
+        const forecast = typeof text === 'string' ? parseAdvice(text) : undefined
         if (!forecast) { badOutput = true; break }
-        if (temperatures.length === 1) forecast.confidence = '低'
         return json({ ...forecast, model: provider.model, provider: provider.name })
       } catch {
         timedOut = controller.signal.aborted

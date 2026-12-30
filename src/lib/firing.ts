@@ -26,11 +26,19 @@ export interface Firing {
   calibrations?: Calibration[]
 }
 
+export type CalibrationPhase = 'dip' | 'rise' | 'tail' | 'unknown'
+
 export interface Calibration {
+  entryId?: string
   at: number
   predicted: number
   actual: number
   used: boolean
+  /** The model's pre-correction estimate, retained for eligible independent readings. */
+  basePrediction?: number
+  leadMinutes?: number
+  phase?: CalibrationPhase
+  woodAt?: number
 }
 
 export const LATE_FIRE_TEMPERATURE = 1000
