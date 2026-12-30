@@ -1,4 +1,5 @@
-import { legacyFan, type Entry, type Firing } from './firing'
+import { LATE_FIRE_TEMPERATURE, legacyFan, type Entry, type Firing } from './firing'
+import { FORECAST_HORIZONS } from './forecastVerification'
 
 // On-device forecast model. It recomputes from the firing record itself, so
 // every new entry (temperature, wood, fan voltage, damper, door) updates the
@@ -57,7 +58,14 @@ type Operation = Exclude<Entry, Reading | { kind: 'ignition' }>
 const MINUTE = 60000
 export const LIVE_WINDOW = 60 * MINUTE
 const TARGETS = [1220, 1240]
-const HORIZONS = [10, 15, 30]
+// Heuristic offsets for wood additions without a subsequent reading.
+const WOOD_DIP = {
+  early: { depth: 15, peakMinutes: 7 },
+  late: { depth: 25, peakMinutes: 5 },
+}
+const DOOR_DIP = { depth: 10, peakMinutes: 7 }
+const RECOVERY_WINDOW = 30 * MINUTE
+const TROUGH_MARGIN = 8
 
 function clamp(value: number, low: number, high: number) {
   return Math.min(high, Math.max(low, value))
@@ -129,8 +137,15 @@ interface OperationEffect {
 
 /** Effects of operations logged after the last reading; earlier ones are
  * already inside the measured trend. */
-function dip(minutes: number, depth: number) {
-  return minutes <= 0 ? 0 : -depth * (minutes / 7) * Math.exp(1 - minutes / 7)
+function dip(minutes: number, depth: number, peakMinutes: number) {
+  const scaled = minutes / peakMinutes
+  const taper = Math.max(0, scaled - 1) * 0.65
+  return minutes <= 0 ? 0 : -depth * scaled * Math.exp(1 - scaled - taper)
+}
+
+function recoveryProfile(kind: 'door' | 'wood', temperature: number) {
+  if (kind === 'door') return DOOR_DIP
+  return temperature >= LATE_FIRE_TEMPERATURE ? WOOD_DIP.late : WOOD_DIP.early
 }
 
 function operationEffects(firing: Firing, last: Reading, anchorAt: number) {
@@ -150,16 +165,13 @@ function operationEffects(firing: Firing, last: Reading, anchorAt: number) {
         // The fan pushes the ramp after a lag of a few minutes.
         offset: t => (t <= 0 ? 0 : push * (t - 6 * (1 - Math.exp(-t / 6)))),
       })
-    } else if (entry.kind === 'wood' && entry.at > last.at) {
+    } else if ((entry.kind === 'wood' || (entry.kind === 'door' && entry.value === '关闭')) && entry.at > last.at) {
+      const { depth, peakMinutes } = recoveryProfile(entry.kind, last.value)
       effects.push({
         at: entry.at,
-        kind: 'wood',
-        // Opening the port to add wood drops the temperature first, then it
-        // recovers back to the trend over roughly half an hour.
-        offset: t => dip(t, 15),
+        kind: entry.kind,
+        offset: t => dip(t, depth, peakMinutes),
       })
-    } else if (entry.kind === 'door' && entry.value === '关闭' && entry.at > last.at) {
-      effects.push({ at: entry.at, kind: 'door', offset: t => dip(t, 10) })
     } else if (entry.kind === 'damper' && entry.at > last.at) {
       effects.push({ at: entry.at, kind: 'damper', offset: () => 0 })
     }
@@ -195,14 +207,22 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
   const anchorAt = stale ? lastEntryAt : now
   const gapMinutes = Math.max(0, (anchorAt - last.at) / MINUTE)
 
-  const trend = recentTrend(readings, last)
-  const history = historySlope(others, last.value, now)
+  const recovery = firing.entries.filter((entry): entry is Extract<Entry, { kind: 'wood' | 'door' }> =>
+    entry.at <= anchorAt && anchorAt - entry.at <= RECOVERY_WINDOW &&
+    (entry.kind === 'wood' || (entry.kind === 'door' && entry.value === '关闭'))).at(-1)
+  const before = recovery && readings.filter(reading => reading.at <= recovery.at &&
+    recovery.at - reading.at <= RECOVERY_WINDOW)
+  const preRecovery = before?.at(-1)
+  const trend = before && preRecovery ? recentTrend(before, preRecovery) : recentTrend(readings, last)
+  const history = historySlope(others, preRecovery?.value ?? last.value, now)
   let slope: number | undefined
   if (trend.slope !== undefined && history.slope !== undefined) {
     const historyWeight = trend.used >= 5 ? 0.2 : trend.used >= 3 ? 0.35 : 0.45
     slope = trend.slope * (1 - historyWeight) + history.slope * historyWeight
   } else {
     slope = trend.slope ?? history.slope
+    // A measured dip alone cannot establish a cooling trend.
+    if (slope === undefined && recovery && preRecovery && last.at > recovery.at) slope = 0
   }
   const recentOperations = firing.entries.filter((e): e is Operation =>
     e.kind !== 'temperature' && e.kind !== 'ignition' && e.at <= anchorAt && anchorAt - e.at <= 15 * MINUTE)
@@ -218,6 +238,16 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
   }
 
   const effects = operationEffects(firing, last, anchorAt)
+  const profile = recovery && preRecovery && recoveryProfile(recovery.kind, preRecovery.value)
+  let measuredOffset = 0
+  if (recovery && preRecovery && profile && last.at > recovery.at) {
+    const passed = (last.at - recovery.at) / MINUTE
+    const shapeAtReading = dip(passed, 1, profile.peakMinutes)
+    const deficit = preRecovery.value + slope * (last.at - preRecovery.at) / MINUTE - last.value
+    const depth = clamp(deficit / Math.max(0.25, -shapeAtReading), 0, profile.depth * 2)
+    measuredOffset = shapeAtReading * depth
+    effects.push({ at: recovery.at, kind: recovery.kind, offset: t => dip(t, depth, profile.peakMinutes) })
+  }
   const latestEffect = effects.filter(effect => effect.kind !== 'door').at(-1)
   const unsettledReason = recentReason ?? (latestEffect && latestEffect.kind !== 'door'
     ? unsettledLabels[latestEffect.kind] : undefined)
@@ -231,7 +261,7 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
     const offset = effects.reduce(
       (sum, effect) => sum + effect.offset((anchorAt - effect.at) / MINUTE + minutes), 0,
     )
-    return clamp(last.value + slope * fromReading + offset, 0, 2000)
+    return clamp(last.value + slope * fromReading + offset - measuredOffset, 0, 2000)
   }
 
   const baseHalf = 5 + Math.min(18, trend.spread)
@@ -244,14 +274,22 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
   const halfWidth = (minutes: number) =>
     Math.max(8, Math.round((baseHalf + gapPenalty + eventPenalty + 0.4 * minutes) / 5) * 5)
 
-  const points = HORIZONS.map(minutes => {
+  let troughFloor = 0
+  if (recovery && profile) {
+    const untilTrough = Math.max(0, profile.peakMinutes - (anchorAt - recovery.at) / MINUTE)
+    const trough = readings.reduce((lowest, reading) => reading.at >= recovery.at ? Math.min(lowest, reading.value) : lowest,
+      Math.min(centreAt(0), centreAt(untilTrough)))
+    troughFloor = Math.max(0, trough - TROUGH_MARGIN)
+  }
+
+  const points = FORECAST_HORIZONS.map(minutes => {
     const value = centreAt(minutes)
     const half = halfWidth(minutes)
     return {
       minutes,
       at: anchorAt + minutes * MINUTE,
       value: Math.round(value),
-      low: Math.round(Math.max(0, value - half)),
+      low: Math.round(Math.min(value, Math.max(troughFloor, value - half))),
       high: Math.round(Math.min(2000, value + half)),
     }
   })

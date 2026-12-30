@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Sparkles } from 'lucide-vue-next'
-import { clock } from '../lib/firing'
+import { clock, type lastWoodTime } from '../lib/firing'
+import { curveClock } from '../lib/curve'
 import type { Forecast } from '../lib/forecast'
+import type { WoodCycles } from '../lib/woodCycles'
 import type { AiForecast, AiState } from '../useForecast'
 
 const props = defineProps<{
@@ -11,11 +13,20 @@ const props = defineProps<{
   aiState: AiState
   aiUpdatedAt?: number
   aiError?: string
+  lastWood: ReturnType<typeof lastWoodTime>
+  woodCycles: WoodCycles
 }>()
 
-const agnes = computed(() => props.ai)
+const agnes = computed(() => props.aiState === 'ready' ? props.ai : undefined)
 const points = computed(() => agnes.value?.points ?? props.local?.points ?? [])
-const main = computed(() => points.value.find(p => p.minutes === 15))
+const nextWood = computed(() => props.lastWood ? props.woodCycles.prediction : undefined)
+const main = computed(() => nextWood.value?.temperatureAtWood ?? points.value.find(p => p.minutes === 15))
+const secondary = computed(() => nextWood.value ? points.value : points.value.filter(point => point.minutes !== 15))
+const forecastAnchor = computed(() => agnes.value?.anchorAt ?? (props.local?.stale ? props.local.anchorAt : undefined))
+const previousGain = computed(() => {
+  const gain = props.woodCycles.previous?.gain
+  return gain === undefined ? undefined : (gain > 0 ? '+' : '') + gain
+})
 const unavailable = computed(() => {
   if (props.aiState === 'offline') return '当前离线'
   if (props.aiState === 'error') return 'AI 预测暂不可用' + (props.aiError ? '（' + props.aiError + '）' : '')
@@ -59,6 +70,25 @@ const basis = computed(() => {
       </span>
     </div>
 
+    <div class="main" aria-live="polite">
+      <p v-if="nextWood && lastWood" class="main-label">
+        <span>下次添柴 约 {{ curveClock(lastWood.at, nextWood.nextWoodAt) }}</span>
+        <span>· {{ nextWood.minutesUntilWood ? '还剩约 ' + nextWood.minutesUntilWood + ' 分钟' : '已到预计时刻' }}</span>
+      </p>
+      <p v-else-if="main" class="main-label">
+        15 分钟后<template v-if="forecastAnchor !== undefined">（从 {{ clock(forecastAnchor) }} 起）</template>
+      </p>
+      <strong v-if="main" class="main-range">{{ main.low }}–{{ main.high }}<span>℃</span></strong>
+      <p v-if="!nextWood" class="wood-fallback">
+        {{ woodCycles.coneCheck ? '已到看火照阶段，停火以火照为准' : '再记一轮添柴就能预测下次' }}
+      </p>
+    </div>
+    <p v-if="lastWood" class="wood-history">
+      <span>上次添柴 {{ clock(lastWood.at).slice(0, 5) }}</span>
+      <span>· {{ lastWood.minutesAgo }} 分钟前</span>
+      <span v-if="previousGain !== undefined">· 上轮升 {{ previousGain }}℃</span>
+    </p>
+
     <p v-if="!local || local.status === 'need-temperature'" class="hint">
       记下第一次温度后，AI 就能开始预测；之后添柴、调风机、动闸板或窑门，每记一笔都会重新预测。
     </p>
@@ -67,12 +97,8 @@ const basis = computed(() => {
       本机模型需要间隔几分钟的两次测温才能估算趋势。
     </p>
     <template v-else>
-      <p class="main" aria-live="polite">
-        <small>15 分钟后<template v-if="agnes || local.stale">（从 {{ clock(agnes?.anchorAt ?? local.anchorAt) }} 起）</template></small>
-        <strong v-if="main">{{ main.low }}–{{ main.high }}<span>°C</span></strong>
-      </p>
-      <div class="points">
-        <div v-for="point in points" :key="point.minutes">
+      <div v-if="secondary.length" class="points">
+        <div v-for="point in secondary" :key="point.minutes">
           <small>{{ point.minutes }} 分钟后</small>
           <b>{{ point.low }}–{{ point.high }}°</b>
         </div>
@@ -108,12 +134,14 @@ const basis = computed(() => {
   color: #ffd9ae; font-size: 12px;
 }
 .hint { margin: 12px 0 4px; line-height: 1.7; color: #ded7c6; font-size: 15px; }
-.main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin: 14px 0 4px; }
-.main small { color: #cbbfa5; font-size: 14px; }
-.main strong { font: bold 40px/1.1 var(--meter); color: #ffb37a; letter-spacing: .01em; }
-.main strong span { font-size: 20px; margin-left: 2px; }
+.main { display: grid; gap: 4px; margin: 14px 0 6px; }
+.main-label, .wood-history { display: flex; flex-wrap: wrap; gap: 2px 5px; align-items: baseline; margin: 0; }
+.main-label { color: #ffd9ae; font-size: 16px; }
+.main-range { font: bold 40px/1.1 var(--meter); color: #ffb37a; letter-spacing: .01em; }
+.main-range span { font-size: 20px; margin-left: 2px; }
+.wood-fallback, .wood-history { color: #cbbfa5; font-size: 14px; margin: 0; }
 .points {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px;
   margin: 12px 0; padding: 12px 0; border-block: 1px solid #4a463c;
 }
 .points div { display: grid; gap: 3px; text-align: center; }
@@ -126,7 +154,7 @@ const basis = computed(() => {
 }
 .basis { display: block; margin-top: 10px; color: #a99e86; line-height: 1.6; }
 @media (max-width: 380px) {
-  .main strong { font-size: 34px; }
+  .main-range { font-size: 34px; }
   .points b { font-size: 15px; }
   .chip { font-size: 11px; padding-inline: 8px; }
 }

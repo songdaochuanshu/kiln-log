@@ -1,4 +1,4 @@
-import { legacyFan, type Entry, type Firing } from './firing'
+import { CONE_CHECK_TEMPERATURE, LATE_FIRE_TEMPERATURE, legacyFan, type Entry, type Firing } from './firing'
 import type { Forecast } from './forecast'
 
 interface NodeAction {
@@ -14,6 +14,96 @@ interface TemperatureNode {
 export interface NodeReminder {
   temperature: number
   actions: string[]
+}
+
+export interface StokeReminder {
+  temperature: number
+  previousTemperature: number
+  comparisonMs: number
+}
+
+export interface MissedWoodReminder {
+  startAt: number
+  lowAt: number
+  lowTemperature: number
+  detectedAt: number
+}
+
+export type RecordSource = 'live' | 'backfill'
+
+const MINUTE_MS = 60_000
+const MISSED_WOOD = {
+  windowMs: 5 * MINUTE_MS,
+  earlyDrop: 8,
+  lateDrop: 12,
+}
+const STOKE = {
+  minimumComparisonMs: 45_000,
+  maximumComparisonMs: 3 * MINUTE_MS,
+  earlyWoodQuietMs: 10 * MINUTE_MS,
+  lateWoodQuietMs: 5 * MINUTE_MS,
+  doorQuietMs: 10 * MINUTE_MS,
+  fanAndDamperQuietMs: 5 * MINUTE_MS,
+  cooldownMs: 5 * MINUTE_MS,
+}
+
+export function stokeReminder(firing: Firing, entry: Entry, source: RecordSource): StokeReminder | undefined {
+  if (source !== 'live' || entry.kind !== 'temperature' || entry.value >= CONE_CHECK_TEMPERATURE) return
+  if (firing.stokeRemindedAt !== undefined && entry.at - firing.stokeRemindedAt < STOKE.cooldownMs) return
+
+  const woodQuietMs = entry.value >= LATE_FIRE_TEMPERATURE ? STOKE.lateWoodQuietMs : STOKE.earlyWoodQuietMs
+  let previous: Extract<Entry, { kind: 'temperature' }> | undefined
+  for (const past of firing.entries) {
+    const age = entry.at - past.at
+    if (age < 0) continue
+    if (past.kind === 'wood' && age < woodQuietMs) return
+    if (past.kind === 'door' && past.value === '关闭' && age < STOKE.doorQuietMs) return
+    if (past.kind === 'fan' || past.kind === 'damper') {
+      if (age < STOKE.fanAndDamperQuietMs) return
+    }
+    if (past.kind !== 'temperature') continue
+    // Once this firing reaches the cone-check stage, a later dip should not prompt more wood.
+    if (past.value >= CONE_CHECK_TEMPERATURE) return
+    if (age >= STOKE.minimumComparisonMs && age <= STOKE.maximumComparisonMs
+      && (!previous || past.at >= previous.at)) previous = past
+  }
+  if (!previous || entry.value > previous.value) return
+  return { temperature: entry.value, previousTemperature: previous.value, comparisonMs: entry.at - previous.at }
+}
+
+function explainedDip(entries: Entry[], at: number) {
+  return entries.some(entry => entry.at >= at - MISSED_WOOD.windowMs && entry.at <= at && (
+    entry.kind === 'wood' || entry.kind === 'fan' || entry.kind === 'damper' ||
+    (entry.kind === 'door' && entry.value === '关闭')
+  ))
+}
+
+export function missedWoodReminder(firing: Firing, entry: Entry, source: RecordSource): MissedWoodReminder | undefined {
+  if (source !== 'live' || entry.kind !== 'temperature') return
+  const readings = firing.entries.filter((past): past is Extract<Entry, { kind: 'temperature' }> =>
+    past.kind === 'temperature' && past.at >= entry.at - MISSED_WOOD.windowMs && past.at < entry.at)
+  let i = readings.length - 1
+  const last = readings[i]
+  if (!last || entry.value <= last.value) return
+
+  // Use the first reading at the bottom of a plateau and the last reading at the peak.
+  while (i > 0 && readings[i - 1].value === last.value) i--
+  const low = readings[i]
+  let peak = low
+  while (i > 0 && readings[i - 1].value >= readings[i].value) {
+    const earlier = readings[--i]
+    if (earlier.value > peak.value) peak = earlier
+  }
+  const minimumDrop = peak.value >= LATE_FIRE_TEMPERATURE ? MISSED_WOOD.lateDrop : MISSED_WOOD.earlyDrop
+  if (peak.value - low.value < minimumDrop || peak.at >= low.at ||
+    (firing.missedWoodAskedAt !== undefined && peak.at <= firing.missedWoodAskedAt) ||
+    explainedDip(firing.entries, entry.at)) return
+  return { startAt: peak.at, lowAt: low.at, lowTemperature: low.value, detectedAt: entry.at }
+}
+
+export function missedWoodBackfill(firing: Firing, prompt: MissedWoodReminder, id: string): Entry | undefined {
+  if (firing.missedWoodAskedAt !== prompt.detectedAt || explainedDip(firing.entries, prompt.detectedAt)) return
+  return { kind: 'wood', id, at: prompt.startAt }
 }
 
 const doorClosed = (entries: Entry[]) => entries.some(entry => entry.kind === 'door' && entry.value === '关闭')
@@ -58,7 +148,7 @@ function pendingNodes(firing: Firing, at: number) {
   return { lastTemperature, nodes }
 }
 
-export function temperatureReminders(firing: Firing, entry: Entry, source: 'live' | 'backfill'): NodeReminder[] {
+export function temperatureReminders(firing: Firing, entry: Entry, source: RecordSource): NodeReminder[] {
   if (source !== 'live' || entry.kind !== 'temperature') return []
   const { lastTemperature, nodes } = pendingNodes(firing, entry.at)
   if (lastTemperature === undefined) return []

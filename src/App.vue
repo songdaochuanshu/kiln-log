@@ -8,11 +8,15 @@ import OfflineStatus from './components/OfflineStatus.vue'
 import FiringHome from './components/FiringHome.vue'
 import Recorder from './components/Recorder.vue'
 import CurvePanel from './components/CurvePanel.vue'
+import ForecastVerification from './components/ForecastVerification.vue'
 import Timeline from './components/Timeline.vue'
 
-const { active, recording, status, saving, firings, message, error, reminders, dismissReminders, start, record, insert, revise, restore, discard } = useLog()
+const {
+  active, recording, status, saving, firings, message, error, reminders, stoke, missedWood,
+  dismissReminders, dismissMissedWood, backfillMissedWood, start, record, insert, revise, restore, discard, saveForecast,
+} = useLog()
 const others = computed(() => firings.value.filter(f => f.id !== active.value?.id))
-const { local: localForecast, ai, aiState, aiUpdatedAt, aiError } = useForecast(active, others, recording)
+const { local: localForecast, ai, aiState, aiUpdatedAt, aiError, now } = useForecast(active, others, recording, saveForecast)
 const chartForecast = computed(() => {
   const agnes = ai.value
   if (agnes && aiState.value === 'ready') {
@@ -66,12 +70,14 @@ const chartForecast = computed(() => {
       <div :class="{ workspace: recording }">
         <Recorder v-if="recording" :firing="active" :busy="saving > 0" :message="message.recorder"
           :fan-message="message.fan" :local-forecast="localForecast" :ai="ai"
-          :ai-state="aiState" :ai-updated-at="aiUpdatedAt" :ai-error="aiError" :reminders="reminders"
-          @record="record" @dismiss-reminders="dismissReminders" />
+          :ai-state="aiState" :ai-updated-at="aiUpdatedAt" :ai-error="aiError" :reminders="reminders" :stoke="stoke"
+          :missed-wood="missedWood" :now="now" @record="record" @dismiss-reminders="dismissReminders"
+          @dismiss-missed-wood="dismissMissedWood" @backfill-missed-wood="backfillMissedWood" />
         <div class="review">
-          <CurvePanel :recorded-id="message.entryId" :firing="active" :others="others"
+          <CurvePanel :recorded-id="message.entryId" :firing="active" :others="others" :now="now" :recording="recording"
             :forecast="chartForecast" :forecast-source="aiState === 'ready' ? 'Agnes' : '本机模型'"
             :busy="saving > 0" @error="error = $event" />
+          <ForecastVerification v-if="!recording" :firing="active" :now="now" />
           <Timeline :recorded-id="message.entryId" :firing="active" :recording="recording"
             :busy="saving > 0" :error="error" :message="message.timeline"
             @revise="revise" @insert="insert" />

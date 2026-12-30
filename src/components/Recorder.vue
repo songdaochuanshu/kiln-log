@@ -4,22 +4,31 @@ import FiringGlyph from './FiringGlyph.vue'
 import TemperaturePad from './TemperaturePad.vue'
 import FanPanel from './FanPanel.vue'
 import ForecastPanel from './ForecastPanel.vue'
+import ForecastVerification from './ForecastVerification.vue'
 import FiringReminders from './FiringReminders.vue'
-import { clock, describe, doorLabel, ignitionEntry, latest, legacyFan, type Action, type Firing } from '../lib/firing'
+import LastWood from './LastWood.vue'
+import { clock, describe, doorLabel, ignitionEntry, latest, lastWoodTime, legacyFan, type Action, type Firing } from '../lib/firing'
 import type { Forecast } from '../lib/forecast'
-import type { NodeReminder } from '../lib/reminders'
+import { woodCycles } from '../lib/woodCycles'
+import type { MissedWoodReminder, NodeReminder, StokeReminder } from '../lib/reminders'
 import type { AiForecast, AiState } from '../useForecast'
 
 const props = defineProps<{
-  firing: Firing; reminders: NodeReminder[]; busy: boolean; message?: string; fanMessage?: string
+  firing: Firing; reminders: NodeReminder[]; stoke?: StokeReminder; busy: boolean; message?: string; fanMessage?: string
+  missedWood?: MissedWoodReminder
+  now: number
   localForecast?: Forecast; ai?: AiForecast; aiState: AiState; aiUpdatedAt?: number; aiError?: string
 }>()
-const emit = defineEmits<{ record: [action: Action, reset?: () => void]; dismissReminders: [] }>()
+const emit = defineEmits<{
+  record: [action: Action, reset?: () => void]; dismissReminders: []; dismissMissedWood: []; backfillMissedWood: []
+}>()
 const fan = computed(() => latest(props.firing, 'fan'))
 const currentVoltage = computed(() => fan.value && !legacyFan(fan.value) ? fan.value.value : undefined)
 const damper = computed(() => latest(props.firing, 'damper')?.value)
 const door = computed(() => latest(props.firing, 'door')?.value)
 const ignition = computed(() => ignitionEntry(props.firing.entries))
+const lastWood = computed(() => lastWoodTime(props.firing.entries, props.now))
+const cycles = computed(() => woodCycles(props.firing.entries, props.now))
 const voltage = ref('')
 const validVoltage = computed(() => /^\d{1,3}$/.test(voltage.value) && Number(voltage.value) <= 220)
 const simulated = ref(false)
@@ -46,9 +55,12 @@ function recordVoltage(value: number) {
 
 <template>
   <section class="recorder" aria-label="窑边记录">
+    <LastWood :last-wood="lastWood" :cycles="cycles" />
     <TemperaturePad :busy="busy" :last="latest(firing, 'temperature')?.value"
       @submit="(value, reset) => $emit('record', { kind: 'temperature', value }, reset)" />
-    <FiringReminders :firing="firing" :forecast="localForecast" :reminders="reminders" @dismiss="emit('dismissReminders')" />
+    <FiringReminders :firing="firing" :forecast="localForecast" :reminders="reminders" :stoke="stoke"
+      :missed-wood="missedWood" :busy="busy" :wood-prediction="cycles.prediction" @dismiss="emit('dismissReminders')"
+      @dismiss-missed-wood="emit('dismissMissedWood')" @backfill-missed-wood="emit('backfillMissedWood')" />
     <div class="quick">
       <button :disabled="busy" class="wood" @click="$emit('record', { kind: 'wood' })"><FiringGlyph kind="wood" /> 添柴</button>
       <button v-for="value in (['开', '关'] as const)" :key="value" :disabled="busy" :aria-pressed="damper === value"
@@ -67,7 +79,9 @@ function recordVoltage(value: number) {
       </button>
     </div>
     <small class="feedback" role="status"><span v-if="message" :key="message">{{ message }}</span></small>
-    <ForecastPanel :local="localForecast" :ai="ai" :ai-state="aiState" :ai-updated-at="aiUpdatedAt" :ai-error="aiError" />
+    <ForecastPanel :local="localForecast" :ai="ai" :ai-state="aiState" :ai-updated-at="aiUpdatedAt" :ai-error="aiError"
+      :last-wood="lastWood" :wood-cycles="cycles" />
+    <ForecastVerification :firing="firing" :now="now" />
     <div class="row">
       <h2><FiringGlyph kind="fan" /> 风机电压</h2>
       <small>{{ fan ? describe(fan) : '未设置' }}</small>

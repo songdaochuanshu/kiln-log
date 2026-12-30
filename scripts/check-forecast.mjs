@@ -5,8 +5,10 @@ import { createServer } from 'vite'
 const vite = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false } })
 after(() => vite.close())
 const { forecast } = await vite.ssrLoadModule('/src/lib/forecast.ts')
-const { drawCurve } = await vite.ssrLoadModule('/src/lib/curve.ts')
+const { curveSummary, curveTick, drawCurve } = await vite.ssrLoadModule('/src/lib/curve.ts')
 const { backupFile, readBackup } = await vite.ssrLoadModule('/src/lib/backup.ts')
+const { appendForecastSnapshot, forecastSnapshot, verifyForecasts } =
+  await vite.ssrLoadModule('/src/lib/forecastVerification.ts')
 const { onRequestPost } = await vite.ssrLoadModule('/functions/api/forecast.ts')
 
 const minute = 60_000
@@ -39,6 +41,35 @@ test('closing the door dips and recovers; leaving it ajar only widens the band',
   assert.ok(baseline.points[2].value - closed.points[2].value < baseline.points[0].value - closed.points[0].value)
   assert.deepEqual(ajar.points.map(p => p.value), baseline.points.map(p => p.value))
   assert.ok(ajar.points[0].high - ajar.points[0].low > baseline.points[0].high - baseline.points[0].low)
+})
+
+test('wood added from 1000°C dips deeper at first and recovers sooner', () => {
+  function woodOffset(temperature, minutesAgo) {
+    const readings = [reading(18, temperature - 20), reading(12, temperature)]
+    return measure(readings).current - measure([...readings, entry(minutesAgo, { kind: 'wood' })]).current
+  }
+  assert.ok(woodOffset(1000, 2) > woodOffset(999, 7))
+  assert.ok(woodOffset(1000, 10) < woodOffset(999, 10))
+  assert.ok(woodOffset(1000, 10) < woodOffset(1000, 2))
+})
+
+test('wood and door recovery preserve the pre-operation ramp after a measured 13°C dip', () => {
+  const risingBefore = [reading(26, 880), reading(16, 900), reading(6, 920)]
+  for (const action of [{ kind: 'wood' }, { kind: 'door', value: '关闭' }]) {
+    const result = measure([...risingBefore, entry(5, action), reading(0, 907)])
+    const [ten, fifteen, thirty] = result.points
+    assert.equal(result.current, 907)
+    assert.ok(thirty.value > result.current)
+    assert.ok(ten.value < fifteen.value && fifteen.value < thirty.value)
+    assert.ok(result.points.every(point => point.low >= 899))
+  }
+})
+
+test('a cooling pre-operation trend may still project cooling after the dip', () => {
+  const result = measure([reading(26, 960), reading(16, 940), reading(6, 920),
+    entry(5, { kind: 'wood' }), reading(0, 907)])
+  assert.ok(result.ratePer10 < 0)
+  assert.ok(result.points[2].value < result.points[1].value)
 })
 
 test('higher fan voltage lifts the projected temperature and switching off lowers it', () => {
@@ -112,6 +143,68 @@ test('readings logged before ignition appear to the left of zero', () => {
   assert.equal(markers[0], zero.x)
   assert.ok(tip.x < zero.x)
   assert.ok(ticks.some(tick => tick.label.startsWith('−')))
+})
+
+test('the clock row shows local times, midnight rollover and the primary timeline in overlays', () => {
+  const start = new Date(2026, 0, 2, 23, 30).getTime()
+  const after = start + 90 * minute
+  assert.deepEqual(curveTick(start, 0, false), { clock: '23:30', elapsed: '00:00' })
+  assert.deepEqual(curveTick(start, 90 * minute, false), { clock: '次日 01:00', elapsed: '01:30' })
+  const labels = []
+  const firing = { started: start, entries: [
+    { kind: 'ignition', at: start }, { kind: 'temperature', value: 600, at: after },
+  ] }
+  const other = { started: start - 60 * minute, entries: [] }
+  drawCurve(chartContext({ fillText(text) { labels.push(text) } }), 340, 280, firing, other)
+  assert.ok(labels.includes('次日 00:00'))
+  assert.ok(labels.includes('01:30'))
+  assert.ok(!labels.includes('22:30'))
+  assert.equal(curveSummary(firing, after, true), '23:30 点火 → 现在 次日 01:00，已烧 1 小时 30 分钟')
+  assert.equal(curveSummary(firing, after), '23:30 点火 → 末次记录 次日 01:00，已烧 1 小时 30 分钟')
+})
+
+const forecastRanges = () => [10, 15, 30].map(minutes => ({ minutes, low: 910, high: 930 }))
+
+test('forecast snapshots retain their published ranges and sources in backups', async () => {
+  const points = forecastRanges()
+  const local = forecastSnapshot('本机', now, now, points)
+  points[0].low = 500
+  assert.equal(local.points[0].low, 910)
+  const synced = forecastSnapshot('Gemini', now + 20, now, forecastRanges())
+  const agnes = forecastSnapshot('Agnes', now + 30, now, forecastRanges())
+  const snapshots = [local, synced]
+  assert.equal(appendForecastSnapshot(snapshots, local), snapshots)
+  const firing = {
+    id: '1-2-3-4', name: '校验', date: '2026-01-02', started: now, entries: [],
+    forecastSnapshots: appendForecastSnapshot(snapshots, agnes),
+  }
+  const [restored] = readBackup(await backupFile([firing]).text())
+  assert.deepEqual(restored, firing)
+  agnes.points[0].minutes = 5
+  assert.throws(() => readBackup(JSON.stringify({ format: 'kiln-log', version: 1, firings: [firing] })))
+})
+
+test('forecast checks choose the nearest measured temperature and score hits, misses and signed bias', () => {
+  const snapshot = forecastSnapshot('Agnes', now, now, forecastRanges())
+  const entries = [reading(-8, 960), reading(-10.5, 918), reading(-15, 940)]
+  const pending = verifyForecasts([snapshot], entries, now + 7 * minute)
+  assert.equal(pending.count, 0)
+  assert.equal(pending.waitingMinutes, 3)
+  const hit = verifyForecasts([snapshot], entries, now + 11 * minute)
+  assert.deepEqual([hit.count, hit.hits, hit.averageError, hit.latest.actual], [1, 1, -2, 918])
+  const both = verifyForecasts([snapshot], entries, now + 34 * minute)
+  assert.deepEqual([both.count, both.hits, both.averageError, both.latest.actual, both.latest.error], [2, 1, 9, 940, 20])
+  assert.equal(both.waitingMinutes, undefined)
+})
+
+test('forecast checks skip readings outside three minutes and estimates issued after the target', () => {
+  const snapshot = forecastSnapshot('本机', now, now, forecastRanges())
+  const missing = verifyForecasts([snapshot], [reading(-6.9, 918), reading(-18.1, 920)], now + 40 * minute)
+  assert.equal(missing.count, 0)
+  const edge = verifyForecasts([snapshot], [reading(-7, 910)], now + 12 * minute)
+  assert.deepEqual([edge.count, edge.hits, edge.latest.error], [1, 1, -10])
+  const retrospective = forecastSnapshot('Agnes', now + 35 * minute, now, forecastRanges())
+  assert.equal(verifyForecasts([retrospective], [reading(-30, 920)], now + 40 * minute).count, 0)
 })
 
 function chartContext(methods = {}) {
@@ -221,7 +314,7 @@ test('Pages Function times out while reading the upstream body', async t => {
   }))
   const pending = post(valid)
   await readingBody
-  for (let i = 0; i < 8; i++) { t.mock.timers.tick(10000); await new Promise(resolve => setImmediate(resolve)) }
+  t.mock.timers.tick(45_000)
   const response = await pending
   assert.equal(response.status, 504)
   assert.deepEqual(await response.json(), { error: 'ai-timeout' })

@@ -1,6 +1,10 @@
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb'
 import { ignitionEntry, sameEntry, type Entry, type Firing } from './firing'
-import { temperatureReminders, type NodeReminder } from './reminders'
+import { appendForecastSnapshot, type ForecastSnapshot } from './forecastVerification'
+import {
+  missedWoodBackfill, missedWoodReminder, stokeReminder, temperatureReminders,
+  type MissedWoodReminder, type NodeReminder, type RecordSource, type StokeReminder,
+} from './reminders'
 
 interface KilnDB extends DBSchema {
   firings: { key: string; value: Firing }
@@ -45,6 +49,17 @@ export function newId() {
 
 export function loadFirings() {
   return transaction(readFirings)
+}
+
+export function storeForecastSnapshot(id: string, snapshot: ForecastSnapshot) {
+  return transaction(async store => {
+    const firing = await store.get(id)
+    if (!firing) return
+    const current = firing.forecastSnapshots ?? []
+    const snapshots = appendForecastSnapshot(current, snapshot)
+    if (snapshots !== current) await store.put({ ...firing, forecastSnapshots: snapshots })
+    return snapshots
+  })
 }
 
 export function restoreFirings(firings: Firing[]) {
@@ -95,17 +110,39 @@ function writeEntries(id: string, change: (firing: Firing) => void) {
   })
 }
 
-export async function append(id: string, entry: Entry, source: 'live' | 'backfill') {
+export async function append(id: string, entry: Entry, source: RecordSource) {
   let reminders: NodeReminder[] = []
+  let stoke: StokeReminder | undefined
+  let missedWood: MissedWoodReminder | undefined
   const firing = await writeEntries(id, firing => {
     if (entry.kind === 'ignition' && ignitionEntry(firing.entries)) throw new Error('这窑已点火，可在时间线修改点火时间。')
     reminders = temperatureReminders(firing, entry, source)
     if (reminders.length) {
       firing.remindedNodes = [...(firing.remindedNodes ?? []), ...reminders.map(node => node.temperature)]
     }
+    missedWood = missedWoodReminder(firing, entry, source)
+    if (missedWood) firing.missedWoodAskedAt = missedWood.detectedAt
+    else stoke = stokeReminder(firing, entry, source)
+    if (stoke) firing.stokeRemindedAt = entry.at
+    if (entry.kind === 'wood' && firing.stokeRemindedAt !== undefined && entry.at >= firing.stokeRemindedAt) {
+      delete firing.stokeRemindedAt
+    }
     firing.entries.push(entry)
   })
-  return { firing, reminders }
+  return { firing, reminders, stoke, missedWood }
+}
+
+export async function confirmMissedWood(id: string, prompt: MissedWoodReminder) {
+  let entry: Entry | undefined
+  const firing = await writeEntries(id, firing => {
+    entry = missedWoodBackfill(firing, prompt, newId())
+    if (!entry) return
+    firing.entries.push(entry)
+    if (firing.stokeRemindedAt !== undefined && firing.stokeRemindedAt <= prompt.detectedAt) {
+      delete firing.stokeRemindedAt
+    }
+  })
+  return { firing, entry }
 }
 
 export function reviseEntry(id: string, original: Entry, replacement: Entry | null) {

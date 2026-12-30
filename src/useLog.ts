@@ -1,7 +1,10 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { describe, lastUpdate, type Action, type Entry, type Firing } from './lib/firing'
-import { append, createFiring, loadFirings, newId, removeFiring, restoreFirings, reviseEntry } from './lib/storage'
-import type { NodeReminder } from './lib/reminders'
+import {
+  append, confirmMissedWood, createFiring, loadFirings, newId, removeFiring, restoreFirings, reviseEntry, storeForecastSnapshot,
+} from './lib/storage'
+import type { ForecastSnapshot } from './lib/forecastVerification'
+import type { MissedWoodReminder, NodeReminder, StokeReminder } from './lib/reminders'
 
 type NoticeArea = 'backup' | 'home' | 'recorder' | 'fan' | 'timeline'
 
@@ -12,6 +15,8 @@ export function useLog() {
   const message = ref<Partial<Record<NoticeArea, string>> & { entryId?: string }>({})
   const error = ref('')
   const reminders = shallowRef<NodeReminder[]>([])
+  const stoke = shallowRef<StokeReminder>()
+  const missedWood = shallowRef<MissedWoodReminder>()
   const saving = ref(0)
   const active = computed(() => firings.value.find(f => f.id === route.value.split('/')[1]))
   const recording = computed(() => route.value.startsWith('#record/'))
@@ -25,11 +30,13 @@ export function useLog() {
 
   function dismissReminders() {
     reminders.value = []
+    stoke.value = undefined
   }
 
   function navigate() {
     message.value = {}
     dismissReminders()
+    dismissMissedWood()
     route.value = location.hash
     if (location.hash !== '#history') window.scrollTo(0, 0)
   }
@@ -78,6 +85,18 @@ export function useLog() {
       .sort((a, b) => lastUpdate(b) - lastUpdate(a))
   }
 
+  async function saveForecast(id: string, snapshot: ForecastSnapshot) {
+    try {
+      const forecastSnapshots = await storeForecastSnapshot(id, snapshot)
+      if (forecastSnapshots) {
+        // Keep the entry array intact so storing a forecast never requests another one.
+        firings.value = firings.value.map(firing => firing.id === id ? { ...firing, forecastSnapshots } : firing)
+      }
+    } catch {
+      error.value ||= '预测快照保存失败，请检查浏览器存储空间。'
+    }
+  }
+
   function record(action: Action, onSaved?: () => void) {
     const firing = active.value
     if (!firing || !recording.value || saving.value) return
@@ -88,8 +107,33 @@ export function useLog() {
       onSaved?.()
       if (active.value?.id !== firing.id || !recording.value) return
       if (result.reminders.length) reminders.value = [...reminders.value, ...result.reminders]
+      if (result.missedWood) {
+        missedWood.value = result.missedWood
+        stoke.value = undefined
+      } else if (result.stoke || entry.kind === 'wood') {
+        stoke.value = result.stoke
+      }
+      if (entry.kind === 'wood') dismissMissedWood()
       if (entry.kind === 'fan') notify('fan', '已记录 · ' + describe(entry), entry.id)
       else notify('recorder', describe(entry) + ' · 已保存', entry.id)
+    })
+  }
+
+  function dismissMissedWood() {
+    missedWood.value = undefined
+  }
+
+  function backfillMissedWood() {
+    const firing = active.value
+    const prompt = missedWood.value
+    if (!firing || !prompt || saving.value) return
+    return save(async () => {
+      const result = await confirmMissedWood(firing.id, prompt)
+      replaceFiring(result.firing)
+      if (active.value?.id !== firing.id || !recording.value) return
+      dismissMissedWood()
+      stoke.value = undefined
+      notify('recorder', result.entry ? '已补记 · 添柴' : '这条补记提示已失效', result.entry?.id)
     })
   }
 
@@ -136,5 +180,8 @@ export function useLog() {
     })
   }
 
-  return { active, recording, status, saving, firings, message, error, reminders, dismissReminders, start, record, insert, revise, restore, discard }
+  return {
+    active, recording, status, saving, firings, message, error, reminders, stoke, missedWood,
+    dismissReminders, dismissMissedWood, backfillMissedWood, start, record, insert, revise, restore, discard, saveForecast,
+  }
 }

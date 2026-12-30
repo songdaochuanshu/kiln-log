@@ -1,3 +1,5 @@
+import type { ForecastSnapshot } from './forecastVerification'
+
 export type Action =
   | { kind: 'temperature'; value: number }
   | { kind: 'fan'; value: number; mode: 'voltage' }
@@ -16,7 +18,13 @@ export interface Firing {
   started: number
   entries: Entry[]
   remindedNodes?: number[]
+  stokeRemindedAt?: number
+  missedWoodAskedAt?: number
+  forecastSnapshots?: ForecastSnapshot[]
 }
+
+export const LATE_FIRE_TEMPERATURE = 1000
+export const CONE_CHECK_TEMPERATURE = 1220
 
 export const labels = {
   temperature: '温度', fan: '风机电压', wood: '添柴', damper: '闸板', door: '窑门', ignition: '点火',
@@ -54,6 +62,48 @@ export function latest<K extends Entry['kind']>(firing: Firing, kind: K) {
     const entry = firing.entries[i]
     if (entry.kind === kind) return entry as Extract<Entry, { kind: K }>
   }
+}
+
+export function lastWoodTime(entries: Entry[], now: number) {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]
+    if (entry.kind === 'wood' && entry.at <= now) {
+      return { at: entry.at, minutesAgo: Math.floor((now - entry.at) / 60_000) }
+    }
+  }
+}
+
+export function timelineEntries(entries: Entry[], operationsOnly: boolean) {
+  return operationsOnly ? entries.filter(entry => entry.kind !== 'temperature') : entries
+}
+
+type TimelineReading = Extract<Entry, { kind: 'temperature' }>
+type TimelineRow = { id: string; entry: Entry } | { id: string; readings: TimelineReading[] }
+
+export function timelineRows(entries: Entry[], fold: boolean): TimelineRow[] {
+  const rows: TimelineRow[] = []
+  let run: TimelineReading[] = []
+  function flush() {
+    if (run.length === 1) rows.push({ id: run[0].id, entry: run[0] })
+    if (run.length > 1) rows.push({ id: 'temperatures-' + run[0].id, readings: run })
+    run = []
+  }
+  for (const entry of entries) {
+    if (fold && entry.kind === 'temperature') {
+      run.push(entry)
+    } else {
+      flush()
+      rows.push({ id: entry.id, entry })
+    }
+  }
+  flush()
+  return rows.reverse()
+}
+
+export function expandedTimelineRows(rows: TimelineRow[], expanded: ReadonlySet<string>): TimelineRow[] {
+  return rows.flatMap(row => 'readings' in row && expanded.has(row.id)
+    ? [row, ...row.readings.slice().reverse().map(entry => ({ id: entry.id, entry }))]
+    : [row])
 }
 
 export function ignitionEntry(entries: Entry[]) {

@@ -1,5 +1,5 @@
 import { clock, describe, labels, legacyFan, localDate, peak, type Firing } from './firing'
-import { colors, curveTiming, drawCurve, marker } from './curve'
+import { colors, curveSummary, curveTiming, drawCurve, marker } from './curve'
 
 function filename(firing: Firing) {
   return (firing.date + '-' + firing.name).replace(/[\\/:*?"<>|]/g, '_')
@@ -54,6 +54,7 @@ export async function poster(firing: Firing, other?: Firing) {
   text(firing.name, 36, 113, 38)
   const highest = peak(firing)
   text(firing.date + '   ·   峰值 ' + (highest ?? '—') + ' °C   ·   ' + firing.entries.length + ' 笔', 36, 156, 18, colors.muted)
+  text(curveSummary(firing, Date.now()), 36, 183, 16, colors.muted)
   ctx.save()
   ctx.translate(24, 198)
   ctx.scale(1.2, 1.2)

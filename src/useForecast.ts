@@ -1,6 +1,7 @@
 import { computed, onUnmounted, ref, watch, type ComputedRef } from 'vue'
 import { forecast, type Forecast } from './lib/forecast'
 import { ignitionEntry, legacyFan, type Entry, type Firing } from './lib/firing'
+import { forecastSnapshot, validForecastRanges, type ForecastSnapshot } from './lib/forecastVerification'
 
 interface AiResult {
   points: { minutes: number; low: number; high: number }[]
@@ -36,6 +37,7 @@ export function useForecast(
   active: ComputedRef<Firing | undefined>,
   others: ComputedRef<Firing[]>,
   recording: ComputedRef<boolean>,
+  saveForecast: (id: string, snapshot: ForecastSnapshot) => Promise<void>,
 ) {
   const now = ref(Date.now())
   const ai = ref<AiForecast>()
@@ -53,24 +55,34 @@ export function useForecast(
     controller = undefined
   }
 
-  const tick = window.setInterval(() => { now.value = Date.now() }, 30000)
+  const local = computed<Forecast | undefined>(() =>
+    active.value ? forecast(active.value, others.value, now.value) : undefined)
+
+  function saveLocal() {
+    const firing = active.value
+    const result = local.value
+    if (recording.value && firing && result?.status === 'ready' && !result.stale) {
+      void saveForecast(firing.id, forecastSnapshot('本机', now.value, result.anchorAt, result.points))
+    }
+  }
+
+  const tick = window.setInterval(() => {
+    now.value = Date.now()
+    saveLocal()
+  }, 30000)
   onUnmounted(() => {
     window.clearInterval(tick)
     cancel()
   })
 
-  const local = computed<Forecast | undefined>(() =>
-    active.value ? forecast(active.value, others.value, now.value) : undefined)
-
   async function requestAi(firing: Firing) {
-    lastAiRequestAt = Date.now()
-    now.value = Date.now()
     const base = local.value
     if (base?.current === undefined) {
       aiState.value = 'idle'
       return
     }
 
+    lastAiRequestAt = Date.now()
     const request = new AbortController()
     controller = request
     const timeout = window.setTimeout(() => request.abort(), 30000)
@@ -99,17 +111,17 @@ export function useForecast(
         throw new Error('接口 ' + response.status + (detail?.error ? ' ' + detail.error : ''))
       }
       const data = await response.json() as AiResult
-      if (!Array.isArray(data?.points) || data.points.length !== 3
-        || !data.points.every((point, i) => point && point.minutes === [10, 15, 30][i]
-          && Number.isFinite(point.low) && Number.isFinite(point.high)
-          && point.low >= 0 && point.high <= 2000 && point.low <= point.high)) {
+      if (!data || !validForecastRanges(data.points)) {
         throw new Error('bad forecast')
       }
       if (controller !== request) return
       ai.value = { ...data, anchorAt: base.anchorAt, current: base.current }
       aiState.value = 'ready'
       aiError.value = undefined
-      aiUpdatedAt.value = Date.now()
+      const issuedAt = Date.now()
+      now.value = issuedAt
+      aiUpdatedAt.value = issuedAt
+      void saveForecast(firing.id, forecastSnapshot(data.provider === 'gemini' ? 'Gemini' : 'Agnes', issuedAt, base.anchorAt, data.points))
     } catch (error) {
       if (controller === request) {
         aiState.value = navigator.onLine ? 'error' : 'offline'
@@ -128,10 +140,7 @@ export function useForecast(
     }
   }
 
-  // Temperature is often logged every ~30s. Calling the AI on every entry
-  // hits provider rate limits and gives it no time to settle, so temperature
-  // entries are coalesced: at most one AI call per 90s, carrying all entries
-  // logged meanwhile. Operations (wood/fan/damper/door) still go at once.
+  // Temperature entries coalesce to one AI call per 90s; operations go at once.
   function scheduleAi(firing: Firing, urgent: boolean) {
     window.clearTimeout(debounce)
     if (controller) { pendingAi = true; return }
@@ -145,32 +154,39 @@ export function useForecast(
     ([id, entries, isRecording], [previousId, previousEntries]) => {
       const switched = id !== previousId
       const changed = switched || entries !== previousEntries
+      const prev = previousEntries as Entry[] | undefined
+      const cur = entries as Entry[] | undefined
+      const urgent = switched || !prev || !cur || cur.length !== prev.length + 1
+        || cur[cur.length - 1]?.kind !== 'temperature'
       if (switched) {
         cancel()
-        pendingAi = false
-        lastAiRequestAt = 0
         ai.value = undefined
         aiState.value = 'idle'
         aiUpdatedAt.value = undefined
         aiError.value = undefined
+        pendingAi = false
+        lastAiRequestAt = 0
+      } else if (changed && urgent) {
+        cancel()
+        aiState.value = 'idle'
       }
-      if (!changed && aiState.value !== 'idle') return
-
       now.value = Date.now()
+      saveLocal()
+      if (!changed && aiState.value !== 'idle') return
       const firing = active.value
       if (!firing || local.value?.current === undefined) return
-      const modified = changed && !switched
+      // History edits still need a refresh, even when the firing is no longer live.
+      const modified = changed && id === previousId
       if (!modified && (!isRecording || local.value.stale)) return
       if (!navigator.onLine) {
-        if (!ai.value) aiState.value = 'offline'
+        aiState.value = 'offline'
         return
       }
-      const latest = firing.entries.at(-1)
-      const urgent = !modified || latest?.kind !== 'temperature'
+
       scheduleAi(firing, urgent)
     },
     { immediate: true },
   )
 
-  return { local, ai, aiState, aiUpdatedAt, aiError }
+  return { local, ai, aiState, aiUpdatedAt, aiError, now }
 }
