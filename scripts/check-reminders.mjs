@@ -8,7 +8,7 @@ const { missedWoodBackfill, missedWoodReminder, nextTemperatureNode, stokeRemind
   await vite.ssrLoadModule('/src/lib/reminders.ts')
 const { backupFile, readBackup } = await vite.ssrLoadModule('/src/lib/backup.ts')
 const { expandedTimelineRows, lastWoodTime, timelineEntries, timelineRows } = await vite.ssrLoadModule('/src/lib/firing.ts')
-const { nextWoodTiming, woodCycles } = await vite.ssrLoadModule('/src/lib/woodCycles.ts')
+const { woodCycles } = await vite.ssrLoadModule('/src/lib/woodCycles.ts')
 
 const now = Date.UTC(2026, 0, 2, 18)
 const entry = (age, action) => ({ ...action, id: '1-2-3-' + age, at: now - age * 60_000 })
@@ -50,8 +50,8 @@ test('every node prompts even if the action was already recorded', () => {
     entry(8, { kind: 'damper', value: '关' }),
     entry(7, { kind: 'fan', mode: 'voltage', value: 130 }),
   ])
-  assert.deepEqual(temperatureReminders(operated, reading(0, 1000), 'live').map(node => node.temperature),
-    [500, 650, 670, 876, 1000])
+  assert.deepEqual(temperatureReminders(operated, reading(0, 1020), 'live').map(node => node.temperature),
+    [500, 650, 670, 876, 1020])
 
   const noVoltage = firing([
     reading(12, 640),
@@ -65,17 +65,12 @@ test('every node prompts even if the action was already recorded', () => {
     ['驻火', '打开闸板', '停火以火照为准'])
 })
 
-test('the preview picks the next applicable node and uses only a positive local rate for ETA', () => {
+test('the next node uses the arrival from the same forecast curve', () => {
   const log = firing([reading(10, 826)])
-  const estimate = { anchorAt: now, current: 826, ratePer10: 20 }
-  assert.deepEqual(nextTemperatureNode(log, estimate),
-    { temperature: 876, actions: ['再合闸板（第二次）'], minutes: 25 })
-  assert.equal(nextTemperatureNode(log, { ...estimate, ratePer10: 0 }).minutes, undefined)
-  assert.equal(nextTemperatureNode(log, { ...estimate, ratePer10: -20 }).minutes, undefined)
-  assert.equal(nextTemperatureNode(log, { ...estimate, current: 890 }).minutes, 0)
-  log.entries.push(entry(2, { kind: 'damper', value: '关' }))
-  assert.deepEqual(nextTemperatureNode(log, estimate),
-    { temperature: 876, actions: ['再合闸板（第二次）'], minutes: 25 })
+  const estimate = { anchorAt: now, targets: [{ value: 876, reached: false, minutes: 4 }] }
+  assert.equal(nextTemperatureNode(log, estimate).temperature, 876)
+  assert.equal(nextTemperatureNode(log, estimate).minutes, 4)
+  assert.equal(nextTemperatureNode(log, { ...estimate, targets: [] }).minutes, undefined)
   assert.equal(nextTemperatureNode(firing([reading(5, 1240)]), estimate), undefined)
 })
 
@@ -171,13 +166,6 @@ test('consecutive temperatures fold and expand in place without folding operatio
   assert.deepEqual(timelineRows(entries, false).map(row => row.entry), entries.slice().reverse())
 })
 
-test('the next wood time combines the last wood timestamp and the predicted duration', () => {
-  const start = new Date(2026, 0, 2, 23, 56).getTime()
-  const target = new Date(2026, 0, 3, 0, 8).getTime()
-  assert.deepEqual(nextWoodTiming(start, 12, start + 4 * 60_000), { nextWoodAt: target, minutesUntilWood: 8 })
-  assert.deepEqual(nextWoodTiming(start, 12, target + 30_000), { nextWoodAt: target, minutesUntilWood: 0 })
-})
-
 test('a live rebound after a recent drop asks at the first low and uses the last peak as the onset', () => {
   const log = firing([reading(5, 903), reading(4, 903), reading(3, 900), reading(2, 895), reading(1, 895)])
   const rebound = reading(0, 896)
@@ -241,46 +229,16 @@ test('wood cycles use consecutive wood times, net boundary gain, and the recorde
   assert.equal(current.previous.startAt, wood(13).at)
   assert.equal(current.previous.gain, 26)
   assert.equal(current.previous.lowest, 898)
-  assert.equal(current.prediction.minutesUntilWood, 11)
-  assert.equal(current.prediction.peak, 966)
-  assert.deepEqual(current.prediction.temperatureAtWood, { low: 960, high: 972 })
   const beforeStart = woodCycles([reading(15, 860), wood(14), reading(13, 880), reading(2, 898), wood(1)], now)
   assert.equal(beforeStart.previous.gain, 38)
   assert.equal(beforeStart.previous.lowest, 880)
 })
 
-test('the next wood temperature uses the cycle endpoint and stays separate from its peak', () => {
+test('historic cycle summaries survive entry gaps and cone check', () => {
   const wood = age => entry(age, { kind: 'wood' })
   const entries = [reading(14, 930), wood(13), reading(8, 980), reading(2, 950), wood(1)]
-  const { prediction } = woodCycles(entries, now)
-  assert.deepEqual(prediction.temperatureAtWood, { low: 965, high: 975 })
-  assert.equal(prediction.peak, 1000)
-  assert.equal(woodCycles([...entries, reading(0, 1220)], now).prediction, undefined)
+  assert.equal(woodCycles(entries, now).previous.gain, 20)
+  assert.equal(woodCycles(entries, now).previous.peakAboveEnd, 30)
   assert.equal(woodCycles([...entries, reading(0, 1220)], now).coneCheck, true)
-})
-
-test('cycle predictions need recent boundary readings and history from the same temperature band', () => {
-  const wood = age => entry(age, { kind: 'wood' })
-  assert.deepEqual(woodCycles([wood(14), reading(1, 900)], now), { enoughWood: false })
-  const missing = woodCycles([wood(14), reading(7, 900), wood(1)], now)
-  assert.equal(missing.previous, undefined)
-  assert.equal(missing.prediction, undefined)
-  const differentBand = woodCycles([reading(15, 975), wood(14), reading(2, 1000), wood(1)], now)
-  assert.equal(differentBand.previous.gain, 25)
-  assert.ok(differentBand.prediction)
-  const farApart = woodCycles([reading(15, 800), wood(14), reading(2, 905), wood(1)], now)
-  assert.ok(farApart.prediction)
-})
-
-test('the current trend adjusts the cycle estimate and the late-fire range is narrower', () => {
-  const wood = age => entry(age, { kind: 'wood' })
-  const early = [reading(15, 920), wood(14), reading(3, 936), wood(2)]
-  const late = [reading(15, 1120), wood(14), reading(3, 1136), wood(2)]
-  const earlyPrediction = woodCycles(early, now).prediction
-  const latePrediction = woodCycles(late, now).prediction
-  assert.ok(latePrediction.gainHigh - latePrediction.gainLow < earlyPrediction.gainHigh - earlyPrediction.gainLow)
-  const climbing = woodCycles([...late, reading(1.5, 1124), reading(0, 1142)], now).prediction
-  assert.ok(climbing.gainHigh > latePrediction.gainHigh)
-  assert.ok(climbing.peak >= 1142)
-  assert.ok(climbing.nextWoodAt < latePrediction.nextWoodAt)
+  assert.equal(woodCycles([wood(14), reading(7, 900), wood(1)], now).previous, undefined)
 })

@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Sparkles } from 'lucide-vue-next'
-import { clock, type lastWoodTime } from '../lib/firing'
-import { curveClock } from '../lib/curve'
+import { clock } from '../lib/firing'
 import type { Forecast } from '../lib/forecast'
-import type { WoodCycles } from '../lib/woodCycles'
 import type { AiForecast, AiState } from '../useForecast'
 
 const props = defineProps<{
@@ -13,30 +11,29 @@ const props = defineProps<{
   aiState: AiState
   aiUpdatedAt?: number
   aiError?: string
-  lastWood: ReturnType<typeof lastWoodTime>
-  woodCycles: WoodCycles
 }>()
 
 const agnes = computed(() => props.aiState === 'ready' ? props.ai : undefined)
-const points = computed(() => agnes.value?.points ?? props.local?.points ?? [])
+const points = computed(() => props.local?.points ?? [])
 const main = computed(() => points.value.find(p => p.minutes === 15))
 const secondary = computed(() => points.value.filter(point => point.minutes !== 15))
-const forecastAnchor = computed(() => agnes.value?.anchorAt ?? (props.local?.stale ? props.local.anchorAt : undefined))
-const previousGain = computed(() => {
-  const gain = props.woodCycles.previous?.gain
-  return gain === undefined ? undefined : (gain > 0 ? '+' : '') + gain
+const forecastAnchor = computed(() => props.local?.stale ? props.local.anchorAt : undefined)
+const operation = computed(() => {
+  const kind = agnes.value?.possibleMissing
+  if (kind === 'wood') return '添柴'
+  if (kind === 'fan') return '风机'
+  if (kind === 'damper') return '闸板'
 })
 const unavailable = computed(() => {
   if (props.aiState === 'offline') return '当前离线'
-  if (props.aiState === 'error') return 'AI 预测暂不可用' + (props.aiError ? '（' + props.aiError + '）' : '')
+  if (props.aiState === 'error') return 'AI 解读暂不可用' + (props.aiError ? '（' + props.aiError + '）' : '')
   return ''
 })
 
 function etaText(target: number) {
-  const aiEta = target === 1220 ? agnes.value?.eta1220 : agnes.value?.eta1240
   const localTarget = props.local?.targets.find(t => t.value === target)
-  if (agnes.value ? aiEta === 0 : localTarget?.reached) return '已达到'
-  const minutes = agnes.value ? aiEta : localTarget?.minutes
+  if (localTarget?.reached) return '已达到'
+  const minutes = localTarget?.minutes
   if (minutes === null || minutes === undefined) return '暂无法估算'
   if (minutes < 60) return '约 ' + minutes + ' 分钟'
   const hours = Math.floor(minutes / 60)
@@ -51,17 +48,17 @@ const basis = computed(() => {
   const parts = ['基于最近 ' + local.readingsUsed + ' 次测温']
   if (local.historySegments) parts.push('参考历次同温段 ' + local.historySegments + ' 段')
   if (local.stale) parts.push('按最后记录推算')
-  else if (!agnes.value && local.gapMinutes > 0) parts.push('上次测温 ' + local.gapMinutes + ' 分钟前')
+  else if (local.gapMinutes > 0) parts.push('上次测温 ' + local.gapMinutes + ' 分钟前')
   return parts.join(' · ')
 })
 </script>
 
 <template>
-  <section class="forecast" aria-label="AI 温度预测">
+  <section class="forecast" aria-label="窑温预测">
     <div class="head">
-      <h2><Sparkles :size="19" /> AI 温度预测</h2>
+      <h2><Sparkles :size="19" /> 窑温预测</h2>
       <span class="chip" role="status">
-        <template v-if="aiState === 'loading'">AI 预测中…</template>
+        <template v-if="aiState === 'loading'">AI 分析中…</template>
         <template v-else-if="local?.unsettled">{{ local.unsettledReason }} · 趋势未稳</template>
         <template v-else-if="aiState === 'ready' && aiUpdatedAt">{{ clock(aiUpdatedAt) }} 更新</template>
         <template v-else-if="local?.stale">历史记录</template>
@@ -77,10 +74,10 @@ const basis = computed(() => {
     </div>
 
     <p v-if="!local || local.status === 'need-temperature'" class="hint">
-      记下第一次温度后，AI 就能开始预测；之后添柴、调风机、动闸板或窑门，每记一笔都会重新预测。
+      记录窑温和操作后，本机更新预测。
     </p>
-    <p v-else-if="!agnes && local.status === 'need-second-reading'" class="hint">
-      最近一次测温 {{ local.lastReadingValue }}°C。<template v-if="unavailable">{{ unavailable }}。</template>
+    <p v-else-if="local.status === 'need-second-reading'" class="hint">
+      最近一次测温 {{ local.lastReadingValue }}°C。
       本机模型需要间隔几分钟的两次测温才能估算趋势。
     </p>
     <template v-else>
@@ -90,18 +87,21 @@ const basis = computed(() => {
           <b>{{ point.low }}–{{ point.high }}°</b>
         </div>
       </div>
-      <p v-if="!agnes" class="line">
-        基准温度约 {{ local.current }}°C · 近期趋势 {{ local.ratePer10 }}°C/10分钟
+      <p class="line">
+        基准温度约 {{ local.current }}°C · 当前趋势 {{ local.ratePer10 }}°C/10分钟
       </p>
       <p class="line">
         到 1220°C {{ etaText(1220) }} · 到 1240°C {{ etaText(1240) }}
       </p>
-      <p v-if="agnes?.advice" class="advice">{{ agnes.advice }}</p>
+
       <small class="basis">
-        {{ agnes ? (agnes.provider === 'gemini' ? 'Gemini' : 'Agnes') : '本机模型' }}预测 · 信心{{ agnes?.confidence ?? local.confidence }} · {{ basis }}。停火以火照为准。
-        <template v-if="unavailable">{{ unavailable }}，当前显示本机模型。</template>
+        本机模型 · 信心{{ local.confidence }} · {{ basis }}。停火以火照为准。
+
       </small>
     </template>
+    <p v-if="agnes?.advice" class="advice">{{ agnes.provider === 'gemini' ? 'Gemini' : 'Agnes' }} · {{ agnes.advice }}</p>
+    <p v-if="operation" class="advice">可能漏记{{ operation }}，请核对时间线。</p>
+    <small v-if="unavailable" class="basis">{{ unavailable }}。</small>
   </section>
 </template>
 

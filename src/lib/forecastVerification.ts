@@ -22,7 +22,7 @@ const MATCH_WINDOW = 3 * MINUTE
 type Reading = Extract<Entry, { kind: 'temperature' }>
 
 export function validForecastRanges(points: ForecastRange[]) {
-  // Snapshots may carry a derived 1-minute point ahead of the AI horizons.
+  // The old snapshot format may carry an interpolated 1-minute point.
   const horizons = points?.[0]?.minutes === 1 ? [1, ...FORECAST_HORIZONS] : [...FORECAST_HORIZONS]
   return Array.isArray(points) && points.length === horizons.length &&
     points.every((point, index) => point && point.minutes === horizons[index] &&
@@ -31,21 +31,15 @@ export function validForecastRanges(points: ForecastRange[]) {
 }
 
 export function forecastSnapshot(
-  source: ForecastSource, issuedAt: number, anchorAt: number, points: ForecastRange[], current?: number,
+  source: ForecastSource, issuedAt: number, anchorAt: number, points: ForecastRange[],
 ): ForecastSnapshot {
   const ranges = points.map(({ minutes, low, high }) => ({ minutes, low, high }))
-  if (current !== undefined && Number.isFinite(current) && ranges.length) {
-    // 1-minute check point: interpolate toward the 10-minute centre.
-    const centre10 = (ranges[0].low + ranges[0].high) / 2
-    const centre1 = current + (centre10 - current) / 10
-    ranges.unshift({ minutes: 1, low: Math.round(centre1 - 8), high: Math.round(centre1 + 8) })
-  }
   return { source, issuedAt, anchorAt, points: ranges }
 }
 
 export function appendForecastSnapshot(snapshots: ForecastSnapshot[], snapshot: ForecastSnapshot) {
   if (snapshots.some(saved => saved.source === snapshot.source && saved.issuedAt === snapshot.issuedAt &&
-    saved.anchorAt === snapshot.anchorAt && saved.points.every(({ low, high }, i) =>
+    saved.anchorAt === snapshot.anchorAt && saved.points.length === snapshot.points.length && saved.points.every(({ low, high }, i) =>
       low === snapshot.points[i].low && high === snapshot.points[i].high))) return snapshots
   return [...snapshots, snapshot]
 }

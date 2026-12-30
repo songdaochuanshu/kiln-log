@@ -28,7 +28,7 @@ test('steady rise projects increasing temperatures; freshly added wood dips and 
   assert.equal(wood.unsettledReason, '刚添柴')
   assert.ok(wood.points[0].value < baseline.points[0].value)
   assert.ok(wood.points[0].high - wood.points[0].low > baseline.points[0].high - baseline.points[0].low)
-  assert.ok(baseline.points[2].value - wood.points[2].value < baseline.points[0].value - wood.points[0].value)
+  assert.ok(wood.peakTemperature >= wood.points[2].value)
 })
 
 test('closing the door dips and recovers; leaving it ajar only widens the band', () => {
@@ -43,33 +43,21 @@ test('closing the door dips and recovers; leaving it ajar only widens the band',
   assert.ok(ajar.points[0].high - ajar.points[0].low > baseline.points[0].high - baseline.points[0].low)
 })
 
-test('wood added from 1000°C dips deeper at first and recovers sooner', () => {
-  function woodOffset(temperature, minutesAgo) {
-    const readings = [reading(18, temperature - 20), reading(12, temperature)]
-    return measure(readings).current - measure([...readings, entry(minutesAgo, { kind: 'wood' })]).current
-  }
-  assert.ok(woodOffset(1000, 2) > woodOffset(999, 7))
-  assert.ok(woodOffset(1000, 10) < woodOffset(999, 10))
-  assert.ok(woodOffset(1000, 10) < woodOffset(1000, 2))
-})
-
-test('wood and door recovery preserve the pre-operation ramp after a measured 13°C dip', () => {
-  const risingBefore = [reading(26, 880), reading(16, 900), reading(6, 920)]
-  for (const action of [{ kind: 'wood' }, { kind: 'door', value: '关闭' }]) {
-    const result = measure([...risingBefore, entry(5, action), reading(0, 907)])
-    const [ten, fifteen, thirty] = result.points
-    assert.equal(result.current, 907)
-    assert.ok(thirty.value > result.current)
-    assert.ok(ten.value < fifteen.value && fifteen.value < thirty.value)
-    assert.ok(result.points.every(point => point.low >= 899))
-  }
-})
-
-test('a cooling pre-operation trend may still project cooling after the dip', () => {
-  const result = measure([reading(26, 960), reading(16, 940), reading(6, 920),
+test('post-stoke measurements anchor the curve and the wood burns out', () => {
+  const result = measure([reading(26, 880), reading(16, 900), reading(6, 920),
     entry(5, { kind: 'wood' }), reading(0, 907)])
-  assert.ok(result.ratePer10 < 0)
-  assert.ok(result.points[2].value < result.points[1].value)
+  assert.equal(result.current, 907)
+  assert.ok(result.points[1].value > result.current)
+  assert.ok(result.peakTemperature >= result.points[2].value)
+  assert.ok(result.stallMinutes > 0)
+})
+
+test('the 1000°C transition is continuous', () => {
+  const result = temperature => measure([reading(10, temperature), entry(10, { kind: 'wood' })])
+  const early = result(999)
+  const late = result(1000)
+  assert.ok(Math.abs(late.current - early.current) <= 2)
+  assert.ok(Math.abs(late.peakTemperature - early.peakTemperature) <= 2)
 })
 
 test('higher fan voltage lifts the projected temperature and switching off lowers it', () => {
@@ -271,16 +259,14 @@ test('Pages Function rejects invalid origins, types, ranges, shapes and oversize
   assert.equal((await post({ ...valid, local: { current: 1100, points: 'free text' } })).status, 400)
 })
 
-test('Pages Function clamps Agnes output and handles malformed output and upstream failures', async t => {
+test('Pages Function returns only commentary and handles malformed output and upstream failures', async t => {
   const upstream = t.mock.method(globalThis, 'fetch', async (url, init) => {
     assert.equal(url, 'https://apihub.agnes-ai.com/v1/chat/completions')
     const request = JSON.parse(init.body)
     assert.equal(request.model, 'agnes-3.0-flash')
     assert.ok(request.messages.some(message => message.content.includes('基准前 38 分钟 点火')))
-    const content = JSON.stringify({
-      points: [10, 15, 30].map(minutes => ({ minutes, low: 2010, high: 3000 })),
-      eta1220: -5, eta1240: 0, advice: '看火照', confidence: '高',
-    })
+    assert.ok(request.messages.some(message => message.content.includes('1020°C 还原合闸板，风机调至 200V')))
+    const content = JSON.stringify({ advice: '看火照', possibleMissing: 'wood', eta1220: 2 })
     return Response.json({ choices: [{ message: { content } }] })
   })
   const response = await post({ entries: [
@@ -290,9 +276,11 @@ test('Pages Function clamps Agnes output and handles malformed output and upstre
   ] })
   assert.equal(response.status, 200)
   const data = await response.json()
-  assert.deepEqual(data.points[0], { minutes: 10, low: 1995, high: 2000 })
-  assert.equal(data.eta1220, 0)
-  assert.equal(data.confidence, '低')
+  assert.deepEqual(data, { advice: '看火照', possibleMissing: 'wood', model: 'agnes-3.0-flash', provider: 'agnes' })
+  upstream.mock.mockImplementation(async () => Response.json({ choices: [{ message: {
+    content: JSON.stringify({ advice: '会到 1200°C', possibleMissing: null }),
+  } }] }))
+  assert.deepEqual(await (await post(valid)).json(), { error: 'ai-bad-output' })
   upstream.mock.mockImplementation(async () => Response.json({ choices: [] }))
   assert.deepEqual(await (await post(valid)).json(), { error: 'ai-bad-output' })
   upstream.mock.mockImplementation(async () => new Response(null, { status: 429 }))
@@ -303,18 +291,21 @@ test('Pages Function clamps Agnes output and handles malformed output and upstre
 
 test('Pages Function times out while reading the upstream body', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  let bodyRead
-  const readingBody = new Promise(resolve => { bodyRead = resolve })
+  let signalForBody
   t.mock.method(globalThis, 'fetch', async (_url, { signal }) => ({
     ok: true,
     json() {
-      bodyRead()
+      signalForBody = signal
       return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
     },
   }))
   const pending = post(valid)
-  await readingBody
-  t.mock.timers.tick(45_000)
+  for (const duration of [4000, 1000, 4000]) {
+    // The retry delay and the second timeout are scheduled in separate turns.
+    for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve))
+    assert.ok(signalForBody)
+    t.mock.timers.tick(duration)
+  }
   const response = await pending
   assert.equal(response.status, 504)
   assert.deepEqual(await response.json(), { error: 'ai-timeout' })

@@ -1,17 +1,11 @@
-import { LATE_FIRE_TEMPERATURE, legacyFan, type Entry, type Firing } from './firing'
+import { legacyFan, type CalibrationPhase, type Entry, type Firing } from './firing'
 import { FORECAST_HORIZONS } from './forecastVerification'
+import { calibrationOffset } from './calibration'
+import { woodTrajectory } from './woodTrajectory'
+import { FORECAST_TARGETS } from './reminders'
 
-// On-device forecast model. It recomputes from the firing record itself, so
-// every new entry (temperature, wood, fan voltage, damper, door) updates the
-// prediction immediately and it keeps working offline at the kiln.
-//
-// The centre line is the recent temperature trend (recency-weighted), blended
-// with the median ramp rate of past firings at a similar temperature when
-// those exist. Operations logged after the last reading bend the line with
-// the kiln's known behaviour: adding wood dips first and recovers, a fan
-// voltage change pushes the ramp after a lag. The damper's direction depends
-// on the stage, so it only widens the interval. Intervals grow with horizon,
-// data gaps and recent operations instead of pretending to be exact.
+// Forecast from the latest reading and the current charge of wood.
+// Without a recorded stoke, use the measured trend with a decaying slope.
 
 export interface ForecastPoint {
   minutes: number
@@ -37,9 +31,16 @@ export interface Forecast {
   lastReadingValue?: number
   /** Estimated temperature at the anchor time. */
   current?: number
+  /** Estimated temperature at the anchor without the learned offset. */
+  baseCurrent?: number
+  leadMinutes?: number
+  phase?: CalibrationPhase
+  woodAt?: number
+  appliedCorrection?: number
   /** Centre-line ramp rate, °C per 10 minutes. */
   ratePer10?: number
   points: ForecastPoint[]
+  curve?: ForecastPoint[]
   targets: ForecastTarget[]
   unsettled: boolean
   unsettledReason?: UnsettledReason
@@ -52,8 +53,9 @@ export interface Forecast {
   stale: boolean
   /** Minutes until this charge of wood stops pushing the temperature up. */
   stallMinutes?: number
-  /** Predicted temperature when it stalls — the peak of this charge. */
-  stallTemperature?: number
+  /** Highest predicted temperature still ahead in this charge. */
+  peakTemperature?: number
+  peakMinutes?: number
 }
 
 type Reading = Extract<Entry, { kind: 'temperature' }>
@@ -61,12 +63,6 @@ type Operation = Exclude<Entry, Reading | { kind: 'ignition' }>
 
 const MINUTE = 60000
 export const LIVE_WINDOW = 60 * MINUTE
-const TARGETS = [1220, 1240]
-// Heuristic offsets for wood additions without a subsequent reading.
-const WOOD_DIP = {
-  early: { depth: 15, peakMinutes: 7 },
-  late: { depth: 25, peakMinutes: 5 },
-}
 const DOOR_DIP = { depth: 10, peakMinutes: 7 }
 const RECOVERY_WINDOW = 30 * MINUTE
 const TROUGH_MARGIN = 8
@@ -136,7 +132,7 @@ interface OperationEffect {
   /** Temperature offset t minutes after the operation was logged. */
   offset: (t: number) => number
   at: number
-  kind: 'wood' | 'fan' | 'damper' | 'door'
+  kind: 'fan' | 'damper' | 'door'
 }
 
 /** Effects of operations logged after the last reading; earlier ones are
@@ -145,11 +141,6 @@ function dip(minutes: number, depth: number, peakMinutes: number) {
   const scaled = minutes / peakMinutes
   const taper = Math.max(0, scaled - 1) * 0.65
   return minutes <= 0 ? 0 : -depth * scaled * Math.exp(1 - scaled - taper)
-}
-
-function recoveryProfile(kind: 'door' | 'wood', temperature: number) {
-  if (kind === 'door') return DOOR_DIP
-  return temperature >= LATE_FIRE_TEMPERATURE ? WOOD_DIP.late : WOOD_DIP.early
 }
 
 function operationEffects(firing: Firing, last: Reading, anchorAt: number) {
@@ -167,10 +158,10 @@ function operationEffects(firing: Firing, last: Reading, anchorAt: number) {
         at: entry.at,
         kind: 'fan',
         // The fan pushes the ramp after a lag of a few minutes.
-        offset: t => (t <= 0 ? 0 : push * (t - 6 * (1 - Math.exp(-t / 6)))),
+        offset: t => (t <= 0 ? 0 : push * 12 * (1 - Math.exp(-t / 12)) ** 2),
       })
-    } else if ((entry.kind === 'wood' || (entry.kind === 'door' && entry.value === '关闭')) && entry.at > last.at) {
-      const { depth, peakMinutes } = recoveryProfile(entry.kind, last.value)
+    } else if (entry.kind === 'door' && entry.value === '关闭' && entry.at > last.at) {
+      const { depth, peakMinutes } = DOOR_DIP
       effects.push({
         at: entry.at,
         kind: entry.kind,
@@ -211,31 +202,24 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
   const anchorAt = stale ? lastEntryAt : now
   const gapMinutes = Math.max(0, (anchorAt - last.at) / MINUTE)
 
-  const recovery = firing.entries.filter((entry): entry is Extract<Entry, { kind: 'wood' | 'door' }> =>
-    entry.at <= anchorAt && anchorAt - entry.at <= RECOVERY_WINDOW &&
-    (entry.kind === 'wood' || (entry.kind === 'door' && entry.value === '关闭'))).at(-1)
+  const lastWood = firing.entries.filter(entry => entry.kind === 'wood' && entry.at <= anchorAt).at(-1)
+  const charge = lastWood && woodTrajectory(firing, others, lastWood.at, last)
+  const recovery = firing.entries.filter((entry): entry is Extract<Entry, { kind: 'door' }> =>
+    entry.kind === 'door' && entry.value === '关闭' &&
+    entry.at <= anchorAt && anchorAt - entry.at <= RECOVERY_WINDOW).at(-1)
   const before = recovery && readings.filter(reading => reading.at <= recovery.at &&
     recovery.at - reading.at <= RECOVERY_WINDOW)
   const preRecovery = before?.at(-1)
-  // Pre-stoke trend only while the dip is still unfolding; once the charge
-  // is burning, the measured post-stoke ramp is the truth.
-  const trend = before && preRecovery && anchorAt - recovery.at <= 12 * MINUTE
-    ? recentTrend(before, preRecovery) : recentTrend(readings, last)
-  const history = historySlope(others, preRecovery?.value ?? last.value, now)
-  let slope: number | undefined
-  if (trend.slope !== undefined && history.slope !== undefined) {
-    const historyWeight = trend.used >= 5 ? 0.2 : trend.used >= 3 ? 0.35 : 0.45
-    slope = trend.slope * (1 - historyWeight) + history.slope * historyWeight
-  } else {
-    slope = trend.slope ?? history.slope
-    // A measured dip alone cannot establish a cooling trend.
-    if (slope === undefined && recovery && preRecovery && last.at > recovery.at) slope = 0
-  }
+  const trend = before && preRecovery && !charge ? recentTrend(before, preRecovery) : recentTrend(readings, last)
+  const history = charge ? { slope: undefined, segments: charge.count } : historySlope(others, last.value, anchorAt)
+  const slope = trend.slope !== undefined && history.slope !== undefined
+    ? trend.slope * 0.75 + history.slope * 0.25
+    : trend.slope ?? history.slope ?? (preRecovery && last.at > preRecovery.at ? 0 : undefined)
   const recentOperations = firing.entries.filter((e): e is Operation =>
     e.kind !== 'temperature' && e.kind !== 'ignition' && e.at <= anchorAt && anchorAt - e.at <= 15 * MINUTE)
   const recentReason = recentOperationReason(recentOperations.at(-1))
 
-  if (slope === undefined) {
+  if (!charge && slope === undefined) {
     return {
       status: 'need-second-reading', anchorAt, lastReadingAt: last.at,
       lastReadingValue: last.value, current: last.value, points: [], targets: [],
@@ -245,12 +229,12 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
   }
 
   const effects = operationEffects(firing, last, anchorAt)
-  const profile = recovery && preRecovery && recoveryProfile(recovery.kind, preRecovery.value)
+  const profile = recovery && preRecovery && DOOR_DIP
   let measuredOffset = 0
-  if (recovery && preRecovery && profile && last.at > recovery.at) {
+  if (!charge && recovery && preRecovery && profile && last.at > recovery.at) {
     const passed = (last.at - recovery.at) / MINUTE
     const shapeAtReading = dip(passed, 1, profile.peakMinutes)
-    const deficit = preRecovery.value + slope * (last.at - preRecovery.at) / MINUTE - last.value
+    const deficit = preRecovery.value + (slope ?? 0) * (last.at - preRecovery.at) / MINUTE - last.value
     const depth = clamp(deficit / Math.max(0.25, -shapeAtReading), 0, profile.depth * 2)
     measuredOffset = shapeAtReading * depth
     effects.push({ at: recovery.at, kind: recovery.kind, offset: t => dip(t, depth, profile.peakMinutes) })
@@ -260,55 +244,26 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
     ? unsettledLabels[latestEffect.kind] : undefined)
   const unsettled = !!unsettledReason
 
-  // Extrapolating a long gap is guesswork; cap the centre line and let the
-  // interval say so.
-  const effectiveGap = Math.min(gapMinutes, 45)
-  // One charge of wood burns in an S-curve: fresh wood is not yet burning
-  // (temperature dips, handled by effects), then it catches and the ramp
-  // steepens, then the charge is spent and the ramp flattens to a stop.
-  // Scale the shape so today's measured slope is the rate right now.
-  const lastWood = firing.entries.filter(e => e.kind === 'wood' && e.at <= anchorAt).at(-1)
-  const woodAge = lastWood ? Math.min(45, (anchorAt - lastWood.at) / MINUTE) : 18
-  const burnFactor = (age: number) =>
-    (1 - Math.exp(-age / 7)) * Math.exp(-Math.max(0, age - 15) / 14)
-  const nowFactor = Math.max(0.15, burnFactor(woodAge))
-  const decayedRise = (minutes: number) => {
-    if (slope <= 0) return slope * 30 * (1 - Math.exp(-minutes / 30))
-    let area = 0
-    let cooling = 0
-    const steps = Math.max(1, Math.round(minutes))
-    for (let i = 0; i < steps; i++) {
-      const age = woodAge + (i + 0.5) * minutes / steps
-      area += burnFactor(age) * minutes / steps
-      // Charge spent: the kiln loses heat and the temperature falls,
-      // faster the longer it goes without wood.
-      cooling += Math.min(2, Math.max(0, age - 32) * 0.05) * minutes / steps
-    }
-    return slope / nowFactor * area - cooling
-  }
-  // Auto-calibration: every recorded temperature is compared with what was
-  // predicted for that moment (tapped or not); the recent average error
-  // shifts the whole centre line so the next prediction self-corrects.
-  const calibrationOffset = (() => {
-    const samples = (firing.calibrations ?? []).slice(-12)
-    if (!samples.length) return 0
-    let weight = 0, sum = 0
-    samples.forEach((sample, index) => {
-      const w = index + 1
-      weight += w
-      sum += w * (sample.actual - sample.predicted)
-    })
-    return clamp(sum / weight, -30, 30)
-  })()
-  const centreAt = (minutes: number) => {
+  const effectiveGap = gapMinutes
+  const phase = charge?.phase(anchorAt) ?? 'unknown'
+  const fallbackRise = (minutes: number) => (slope ?? 0) * 30 * (1 - Math.exp(-minutes / 30))
+  const baseAt = (minutes: number) => {
     const fromReading = effectiveGap + minutes
-    const offset = effects.reduce(
-      (sum, effect) => sum + effect.offset((anchorAt - effect.at) / MINUTE + minutes), 0,
-    )
-    return clamp(last.value + decayedRise(fromReading) + offset - measuredOffset + calibrationOffset, 0, 2000)
+    const offset = effects.reduce((sum, effect) =>
+      sum + effect.offset((anchorAt - effect.at) / MINUTE + minutes), 0)
+    return last.value + (charge ? charge.thermal(fromReading) : fallbackRise(fromReading)) + offset - measuredOffset
+  }
+  const offsets = [2, 10, 25].map(lead => calibrationOffset(firing, anchorAt, lead, phase))
+  const centreAt = (minutes: number) => {
+    const lead = effectiveGap + minutes
+    const lower = lead < 10 ? 0 : 1
+    const fraction = clamp((lead - (lower ? 10 : 2)) / (lower ? 15 : 8), 0, 1)
+    const bias = offsets[lower] * (1 - fraction) + offsets[lower + 1] * fraction
+    return clamp(baseAt(minutes) + Math.min(1, lead / 5) * bias, 0, 2000)
   }
 
-  const baseHalf = 5 + Math.min(18, trend.spread)
+  const baseHalf = charge ? 13 + (charge.sparse ? 8 : 0) + (charge.count < 3 ? 5 : 0)
+    : 5 + Math.min(18, trend.spread)
     + (trend.used <= 2 ? 8 : trend.used === 3 ? 4 : trend.used >= 6 ? -2 : 0)
     + (trend.slope === undefined ? 12 : 0)
   const gapPenalty = Math.min(30, gapMinutes * 0.6)
@@ -326,7 +281,7 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
     troughFloor = Math.max(0, trough - TROUGH_MARGIN)
   }
 
-  const points = FORECAST_HORIZONS.map(minutes => {
+  const pointAt = (minutes: number): ForecastPoint => {
     const value = centreAt(minutes)
     const half = halfWidth(minutes)
     return {
@@ -336,29 +291,34 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
       low: Math.round(Math.min(value, Math.max(troughFloor, value - half))),
       high: Math.round(Math.min(2000, value + half)),
     }
-  })
+  }
+  const curve = Array.from({ length: 30 }, (_, i) => pointAt(i + 1))
+  const points = FORECAST_HORIZONS.map(minutes => curve[minutes - 1])
 
   const current = centreAt(0)
-  const targets = TARGETS.map(value => {
+  const targets = FORECAST_TARGETS.map(value => {
     if (current >= value) return { value, reached: true, minutes: 0 }
     let minutes: number | null = null
-    for (let m = 1; m <= 240; m++) {
-      if (centreAt(m) >= value) { minutes = m; break }
+    for (let m = 0.25; m <= 240; m += 0.25) {
+      if (centreAt(m) >= value) { minutes = Math.ceil(m); break }
     }
     return { value, reached: false, minutes }
   })
 
-  // One model for everything: the same S-curve that predicts the temperature
-  // also says when this charge runs out — when the next 5 minutes gain
-  // almost nothing, it is time to stoke, and that temperature is the peak.
   let stallMinutes: number | undefined
-  let stallTemperature: number | undefined
-  if (slope > 0 && !stale) {
-    for (let m = 0; m <= 90; m++) {
-      if (centreAt(m + 5) - centreAt(m) < 4) {
-        stallMinutes = m
-        stallTemperature = Math.round(centreAt(m))
-        break
+  let peakMinutes: number | undefined
+  if (charge) {
+    peakMinutes = 0
+    let acceleratingOrRising = charge.declining
+    for (let minute = 0; minute <= 120; minute += 0.25) {
+      const point = centreAt(minute)
+      if (point > centreAt(peakMinutes)) peakMinutes = minute
+      const nextRise = centreAt(minute + 1) - point
+      if (nextRise >= 1) acceleratingOrRising = true
+      if (!stale && stallMinutes === undefined && acceleratingOrRising && nextRise < 1
+        && (charge.declining || effectiveGap + minute >= charge.pastAcceleration)
+        && centreAt(minute + 2) - centreAt(minute + 1) <= nextRise) {
+        stallMinutes = Math.ceil(minute)
       }
     }
   }
@@ -372,17 +332,24 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
     lastReadingAt: last.at,
     lastReadingValue: last.value,
     current: Math.round(current),
-    ratePer10: Math.round(slope * 100) / 10,
+    baseCurrent: Math.round(clamp(baseAt(0), 0, 2000)),
+    ratePer10: Math.round((centreAt(0.05) - current) * 2000) / 10,
+    leadMinutes: gapMinutes,
+    phase,
+    woodAt: lastWood?.at,
+    appliedCorrection: current - clamp(baseAt(0), 0, 2000),
     points,
+    curve,
     targets,
     unsettled,
     unsettledReason,
     confidence,
-    readingsUsed: trend.used,
-    historySegments: history.slope !== undefined ? history.segments : 0,
+    readingsUsed: charge?.used ?? trend.used,
+    historySegments: history.segments,
     gapMinutes: Math.round(gapMinutes),
     stale,
     stallMinutes,
-    stallTemperature,
+    peakMinutes,
+    peakTemperature: peakMinutes === undefined ? undefined : Math.round(centreAt(peakMinutes)),
   }
 }

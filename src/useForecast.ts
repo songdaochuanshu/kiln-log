@@ -1,20 +1,12 @@
 import { computed, onUnmounted, ref, watch, type ComputedRef } from 'vue'
 import { forecast, type Forecast } from './lib/forecast'
 import { ignitionEntry, legacyFan, type Entry, type Firing } from './lib/firing'
-import { forecastSnapshot, validForecastRanges, verifyForecasts, type ForecastSnapshot } from './lib/forecastVerification'
+import { forecastSnapshot, verifyForecasts, type ForecastSnapshot } from './lib/forecastVerification'
 
-interface AiResult {
-  points: { minutes: number; low: number; high: number }[]
-  eta1220: number | null
-  eta1240: number | null
+export interface AiForecast {
   advice: string
-  confidence: string
+  possibleMissing: 'wood' | 'fan' | 'damper' | null
   provider?: string
-}
-
-export interface AiForecast extends AiResult {
-  anchorAt: number
-  current: number
 }
 
 export type AiState = 'idle' | 'loading' | 'ready' | 'offline' | 'error'
@@ -62,7 +54,7 @@ export function useForecast(
     const firing = active.value
     const result = local.value
     if (recording.value && firing && result?.status === 'ready' && !result.stale) {
-      void saveForecast(firing.id, forecastSnapshot('本机', now.value, result.anchorAt, result.points, result.current))
+      void saveForecast(firing.id, forecastSnapshot('本机', now.value, result.anchorAt, result.points))
     }
   }
 
@@ -100,7 +92,7 @@ export function useForecast(
           })),
           local: base.status === 'ready' ? {
             current: base.current,
-            ratePer10: base.ratePer10,
+            ratePer10: Math.max(-60, Math.min(60, base.ratePer10 ?? 0)),
             points: base.points.map(({ minutes, low, high }) => ({ minutes, low, high })),
             unsettledReason: base.unsettledReason,
             bias: (() => { const v = verifyForecasts(firing.forecastSnapshots ?? [], firing.entries, Date.now()); return v.count >= 2 ? Math.round(v.averageError) : undefined })(),
@@ -111,18 +103,17 @@ export function useForecast(
         const detail = await response.json().catch(() => undefined) as { error?: string } | undefined
         throw new Error('接口 ' + response.status + (detail?.error ? ' ' + detail.error : ''))
       }
-      const data = await response.json() as AiResult
-      if (!data || !validForecastRanges(data.points)) {
+      const data = await response.json() as AiForecast
+      if (!data || typeof data.advice !== 'string' || /[\p{N}°℃℉]/u.test(data.advice)) {
         throw new Error('bad forecast')
       }
       if (controller !== request) return
-      ai.value = { ...data, anchorAt: base.anchorAt, current: base.current }
+      ai.value = data
       aiState.value = 'ready'
       aiError.value = undefined
       const issuedAt = Date.now()
       now.value = issuedAt
       aiUpdatedAt.value = issuedAt
-      void saveForecast(firing.id, forecastSnapshot(data.provider === 'gemini' ? 'Gemini' : 'Agnes', issuedAt, base.anchorAt, data.points, base.current))
     } catch (error) {
       if (controller === request) {
         aiState.value = navigator.onLine ? 'error' : 'offline'

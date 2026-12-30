@@ -135,6 +135,8 @@ const TEMPERATURE_NODES: readonly TemperatureNode[] = [
   },
 ]
 
+export const FORECAST_TARGETS = TEMPERATURE_NODES.map(node => node.temperature)
+
 function pendingNodes(firing: Firing, at: number) {
   const entries = firing.entries.filter(entry => entry.at <= at)
   const lastTemperature = entries.filter(entry => entry.kind === 'temperature').at(-1)?.value
@@ -164,15 +166,10 @@ export function temperatureReminders(firing: Firing, entry: Entry, source: Recor
 }
 
 export function nextTemperatureNode(
-  firing: Firing, forecast?: Pick<Forecast, 'anchorAt' | 'current' | 'ratePer10'>,
+  firing: Firing, forecast?: Pick<Forecast, 'anchorAt' | 'targets'>,
 ) {
-  const { nodes, lastTemperature } = pendingNodes(firing, forecast?.anchorAt ?? Date.now())
+  const { nodes } = pendingNodes(firing, forecast?.anchorAt ?? Date.now())
   const node = nodes[0]
   if (!node) return
-  const current = forecast?.current ?? lastTemperature
-  const rate = forecast?.ratePer10
-  const minutes = current !== undefined && rate !== undefined && rate > 0
-    ? Math.max(0, Math.ceil((node.temperature - current) / rate * 10))
-    : undefined
-  return { ...node, minutes }
+  return { ...node, minutes: forecast?.targets.find(target => target.value === node.temperature)?.minutes ?? undefined }
 }

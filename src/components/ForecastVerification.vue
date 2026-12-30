@@ -1,19 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Firing } from '../lib/firing'
+import { clock, type Firing } from '../lib/firing'
 import { verifyForecasts } from '../lib/forecastVerification'
+import { calibrationSummary } from '../lib/calibration'
 
-const props = defineProps<{ firing: Firing; now: number }>()
-const summary = computed(() => verifyForecasts(props.firing.forecastSnapshots ?? [], props.firing.entries, props.now))
+const props = defineProps<{ firing: Firing; now: number; correction?: number }>()
+const snapshots = computed(() => props.firing.forecastSnapshots?.filter(snapshot => snapshot.source === '本机') ?? [])
+const summary = computed(() => verifyForecasts(snapshots.value, props.firing.entries, props.now))
 const latest = computed(() => summary.value.latest)
-const calibration = computed(() => props.firing.calibrations?.at(-1))
-const calibrationOffset = computed(() => {
-  const samples = (props.firing.calibrations ?? []).slice(-12)
-  if (!samples.length) return 0
-  let weight = 0, sum = 0
-  samples.forEach((sample, index) => { const w = index + 1; weight += w; sum += w * (sample.actual - sample.predicted) })
-  return Math.max(-30, Math.min(30, sum / weight))
-})
+const checks = computed(() => calibrationSummary(props.firing))
+const calibration = computed(() => checks.value.latest)
 
 function deviation(value: number) {
   const rounded = Math.round(value * 10) / 10
@@ -30,15 +26,19 @@ function deviation(value: number) {
       差中值 {{ deviation(latest.error) }}
     </p>
     <p v-else-if="summary.waitingMinutes !== undefined">校验中，还差 {{ summary.waitingMinutes }} 分钟</p>
-    <p v-else-if="firing.forecastSnapshots?.length">到期点附近没有测温，暂无法校验。</p>
+    <p v-else-if="snapshots.length">到期点附近没有测温，暂无法校验。</p>
     <p v-else>还没有预测快照。</p>
     <p v-if="calibration">
-      上次记录：预测 {{ calibration.predicted }}℃，实际 {{ calibration.actual }}℃，
-      差 {{ deviation(calibration.actual - calibration.predicted) }}（{{ calibration.used ? '用了预测' : '没用预测' }}），
-      已自动修正 {{ deviation(calibrationOffset) }}
+      最近一次即刻校验 {{ clock(calibration.at) }} · 预测 {{ calibration.predicted }}℃，实记 {{ calibration.actual }}℃，
+      偏差 {{ deviation(calibration.actual - calibration.predicted) }}（{{ calibration.used ? '用了预测' : '没用预测' }}）
     </p>
+    <p v-else>还没有即刻测温校验。</p>
+    <p v-if="calibration" class="totals">
+      本场即刻校验 · 用了预测 {{ checks.used }} 次 · 没用预测 {{ checks.manual }} 次 · 平均偏差 {{ deviation(checks.averageError) }}
+    </p>
+    <p>本机当前修正量 {{ deviation(correction ?? 0) }}</p>
     <p v-if="summary.count" class="totals">
-      本场校验 {{ summary.count }} 次 · 命中率 {{ Math.round(summary.hits * 100 / summary.count) }}% · 平均偏差 {{ deviation(summary.averageError) }}
+      本场定时预测校验 {{ summary.count }} 次 · 命中率 {{ Math.round(summary.hits * 100 / summary.count) }}% · 平均偏差 {{ deviation(summary.averageError) }}
     </p>
   </section>
 </template>

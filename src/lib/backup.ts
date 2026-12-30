@@ -1,8 +1,9 @@
 import type { Entry, Firing } from './firing'
+import { reconcileCalibrations } from './calibration'
 import { FORECAST_SOURCES, validForecastRanges, type ForecastSnapshot } from './forecastVerification'
 
 export function backupFile(firings: Firing[]) {
-  const json = JSON.stringify({ format: 'kiln-log', version: 1, exportedAt: new Date(), firings })
+  const json = JSON.stringify({ format: 'kiln-log', version: 1, exportedAt: new Date(), firings: firings.map(reconcileCalibrations) })
   return new Blob([json], { type: 'application/json' })
 }
 
@@ -58,7 +59,13 @@ export function validFiring(firing: Firing) {
   const calibrations = firing.calibrations
   if (calibrations !== undefined && (!Array.isArray(calibrations) || !calibrations.every(c =>
     c && validTime(c.at) && Number.isFinite(c.predicted) && c.predicted >= 0 && c.predicted <= 2000 &&
-    Number.isInteger(c.actual) && c.actual >= 0 && c.actual <= 2000 && typeof c.used === 'boolean'))) return false
+    Number.isInteger(c.actual) && c.actual >= 0 && c.actual <= 2000 && typeof c.used === 'boolean' &&
+    (c.entryId === undefined || validId(c.entryId)) &&
+    (c.leadMinutes === undefined || (Number.isFinite(c.leadMinutes) && c.leadMinutes > 0 && c.leadMinutes <= 30)) &&
+    (c.woodAt === undefined || (validTime(c.woodAt) && c.woodAt <= c.at)) &&
+    (c.phase === undefined || ['dip', 'rise', 'tail', 'unknown'].includes(c.phase)) &&
+    (c.basePrediction === undefined || (validId(c.entryId) && !c.used &&
+      Number.isInteger(c.basePrediction) && c.basePrediction >= 0 && c.basePrediction <= 2000))))) return false
   const date = new Date(firing.date)
   return date.getUTCFullYear() > 0 && date.toISOString().slice(0, 10) === firing.date &&
     Array.isArray(firing.entries) && firing.entries.every(validEntry) && uniqueIds(firing.entries)
@@ -68,5 +75,5 @@ export function readBackup(text: string): Firing[] {
   const data = JSON.parse(text)
   if (data?.format !== 'kiln-log' || data.version !== 1 || !Array.isArray(data.firings) ||
     !data.firings.every(validFiring) || !uniqueIds(data.firings)) throw new Error('Invalid kiln-log backup')
-  return data.firings
+  return data.firings.map(reconcileCalibrations)
 }
