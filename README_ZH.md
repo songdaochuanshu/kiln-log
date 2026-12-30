@@ -17,6 +17,22 @@
 7. 有点火记录时，温度曲线以点火时刻为零点。无点火时，取新建时间和首笔记录中较早者。叠加对比时，每窑各自计时。点火和测温区间外的动作标在时间轴上，其余动作标在连线上。动作标记不代表测温值。
 8. CSV 包含本次所有事件、当地日期时间和毫秒时间戳。PNG 长图包含完整曲线、所选对比曲线及最近 18 笔记录。支持文件分享的设备可直接分享，否则可保存图片。
 
+### 半方马蹄窑到温提醒
+
+| 窑温 | 提醒 |
+| --- | --- |
+| 500℃ | 留缝排湿后关窑门 |
+| 650℃ | 架风机，开到 120V |
+| 670℃ | 第一次合闸板 |
+| 876℃ | 第二次合闸板 |
+| 1000℃ | 第三次合闸板，风机推到 200V |
+| 1220℃ | 釉开始成熟，勤看火照 |
+| 1240℃ | 驻火、打开闸板，停火以火照为准 |
+
+实时测温从节点下方达到或跨过节点时会弹横幅。支持震动的设备震动一次，点「知道了」即可关闭。每窑每个节点只提醒一次，状态随 JSON 备份保存。补记和编辑温度不会弹横幅。记录区会预告下一个适用节点，本机模型估出的升温速度大于零时才显示预计时间。
+
+同一窑里已记过关窑门或合闸板，就跳过相应动作。风机以曾记录的实际电压为准，达到或超过目标电压就跳过，旧档位不计。1000℃ 的合闸和电压分别判断。1240℃ 时如闸板最后已记为开，仍提醒驻火和看火照。
+
 ## 本地运行
 
 建议使用 Node.js 22.12+ 和 npm。在项目根目录执行以下命令。
@@ -26,7 +42,7 @@ npm ci
 npm run dev
 ```
 
-打开终端显示的本地地址。运行 `node --test scripts/check-forecast.mjs` 可验证预测模型和模拟 Agnes 接口。开发模式下不注册 Service Worker。要在本机体验生产版本的离线功能，可运行以下命令。
+打开终端显示的本地地址。运行 `node --test scripts/check-forecast.mjs` 可验证预测模型和模拟 Agnes 接口，运行 `node --test scripts/check-reminders.mjs` 可验证到温提醒。开发模式下不注册 Service Worker。要在本机体验生产版本的离线功能，可运行以下命令。
 
 ```sh
 npm run build
@@ -62,6 +78,7 @@ Kiln Log is a mobile-first, Chinese-language firing journal for wood-fired kilns
 - Tap any timeline row to correct a reading, action or local date and time, or confirm deletion. Events stay with their firing across dates.
 - Choose 「补记一笔」 to enter a missed event. Wood added 15 minutes ago is selected by default. The other shortcuts are 5, 30 and 60 minutes ago. You can enter a local date and time down to the second.
 - After the first temperature reading, saving, backfilling, editing or deleting an event requests a forecast from Agnes. Opening a firing whose latest event is over 60 minutes old skips the request. When offline or waiting for Agnes, or if the request fails, the on-device model estimates the trend when enough data is available.
+- Live readings that cross a threshold show a dismissible, one-time banner and vibrate when supported. The recorder previews the next applicable action and shows an ETA when the on-device heating rate is positive. Backfilling and editing do not trigger banners. See the table above for this kiln’s thresholds.
 - The chart uses ignition as elapsed time zero for each firing, including comparisons. Without an ignition entry, the earlier of creation and the first entry sets zero. The ignition marker and actions outside the measured interval sit on the time axis. Other actions sit on the line between readings.
 - Export every event as CSV with local dates, times and epoch milliseconds. The PNG includes the full chart, optional comparison and latest 18 events. Save it or use native file sharing where supported.
 

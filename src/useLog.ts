@@ -1,6 +1,7 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { describe, lastUpdate, type Action, type Entry, type Firing } from './lib/firing'
 import { append, createFiring, loadFirings, newId, removeFiring, restoreFirings, reviseEntry } from './lib/storage'
+import type { NodeReminder } from './lib/reminders'
 
 type NoticeArea = 'backup' | 'home' | 'recorder' | 'fan' | 'timeline'
 
@@ -10,6 +11,7 @@ export function useLog() {
   const route = ref(location.hash)
   const message = ref<Partial<Record<NoticeArea, string>> & { entryId?: string }>({})
   const error = ref('')
+  const reminders = shallowRef<NodeReminder[]>([])
   const saving = ref(0)
   const active = computed(() => firings.value.find(f => f.id === route.value.split('/')[1]))
   const recording = computed(() => route.value.startsWith('#record/'))
@@ -21,8 +23,13 @@ export function useLog() {
     timer = window.setTimeout(() => { message.value = {} }, 1800)
   }
 
+  function dismissReminders() {
+    reminders.value = []
+  }
+
   function navigate() {
     message.value = {}
+    dismissReminders()
     route.value = location.hash
     if (location.hash !== '#history') window.scrollTo(0, 0)
   }
@@ -76,9 +83,11 @@ export function useLog() {
     if (!firing || !recording.value || saving.value) return
     const entry = { ...action, id: newId(), at: Date.now() }
     return save(async () => {
-      replaceFiring(await append(firing.id, entry))
+      const result = await append(firing.id, entry, 'live')
+      replaceFiring(result.firing)
       onSaved?.()
-      if (active.value?.id !== firing.id) return
+      if (active.value?.id !== firing.id || !recording.value) return
+      if (result.reminders.length) reminders.value = [...reminders.value, ...result.reminders]
       if (entry.kind === 'fan') notify('fan', '已记录 · ' + describe(entry), entry.id)
       else notify('recorder', describe(entry) + ' · 已保存', entry.id)
     })
@@ -90,7 +99,8 @@ export function useLog() {
     if (!firing || saving.value) return
     const entry = { ...action, id: newId(), at }
     return save(async () => {
-      replaceFiring(await append(firing.id, entry))
+      const result = await append(firing.id, entry, 'backfill')
+      replaceFiring(result.firing)
       onSaved?.()
       if (active.value?.id === firing.id) {
         notify('timeline', '已补记 · ' + describe(entry), entry.id)
@@ -126,5 +136,5 @@ export function useLog() {
     })
   }
 
-  return { active, recording, status, saving, firings, message, error, start, record, insert, revise, restore, discard }
+  return { active, recording, status, saving, firings, message, error, reminders, dismissReminders, start, record, insert, revise, restore, discard }
 }

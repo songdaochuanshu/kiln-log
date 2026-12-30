@@ -39,6 +39,9 @@ function validFiring(firing: Firing) {
   if (!firing || !validId(firing.id) || !validTime(firing.started)) return false
   if (typeof firing.name !== 'string' || !firing.name.trim() || firing.name.length > 40) return false
   if (typeof firing.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(firing.date)) return false
+  const nodes = firing.remindedNodes
+  if (nodes !== undefined && (!Array.isArray(nodes) || !nodes.every(node =>
+    Number.isInteger(node) && node >= 0 && node <= 2000) || new Set(nodes).size !== nodes.length)) return false
   const date = new Date(firing.date)
   return date.getUTCFullYear() > 0 && date.toISOString().slice(0, 10) === firing.date &&
     Array.isArray(firing.entries) && firing.entries.every(validEntry) && uniqueIds(firing.entries)

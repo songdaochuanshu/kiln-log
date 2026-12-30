@@ -15,6 +15,7 @@ export interface Firing {
   date: string
   started: number
   entries: Entry[]
+  remindedNodes?: number[]
 }
 
 export const labels = {
