@@ -4,7 +4,7 @@ import { LIVE_WINDOW } from './forecast'
 type Reading = Extract<Entry, { kind: 'temperature' }>
 
 const MINUTE_MS = 60_000
-const BOUNDARY_WINDOW_MS = 3 * MINUTE_MS
+const BOUNDARY_WINDOW_MS = 10 * MINUTE_MS
 const TEMPERATURE_BAND = 100
 const HISTORY_CYCLES = 3
 
