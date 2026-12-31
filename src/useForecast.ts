@@ -42,6 +42,7 @@ export function useForecast(
   let pendingAi = false
 
   function cancel() {
+    pendingAi = false
     window.clearTimeout(debounce)
     controller?.abort()
     controller = undefined
@@ -88,6 +89,7 @@ export function useForecast(
             minutesAgo: (base.anchorAt - entry.at) / 60000,
             kind: entry.kind,
             value: 'value' in entry ? entry.value : undefined,
+            confirmed: entry.kind === 'fan' ? entry.confirmed : undefined,
             fanMode: entry.kind === 'fan' ? (legacyFan(entry) ? 'legacy' : 'voltage') : undefined,
           })),
           local: base.status === 'ready' ? {
@@ -163,6 +165,13 @@ export function useForecast(
         aiState.value = 'idle'
       }
       now.value = Date.now()
+      if (local.value?.status === 'finished') {
+        cancel()
+        ai.value = undefined
+        aiState.value = 'idle'
+        aiError.value = undefined
+        return
+      }
       saveLocal()
       if (!changed && aiState.value !== 'idle') return
       const firing = active.value

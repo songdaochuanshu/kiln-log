@@ -1,4 +1,4 @@
-import type { Entry } from './firing'
+import { finishEntry, type Entry } from './firing'
 
 export const FORECAST_HORIZONS = [10, 15, 30] as const
 export const FORECAST_SOURCES = ['Agnes', 'Gemini', '本机'] as const
@@ -69,7 +69,9 @@ interface Check {
 }
 
 export function verifyForecasts(snapshots: ForecastSnapshot[], entries: Entry[], now: number) {
-  const readings = entries.filter((entry): entry is Reading => entry.kind === 'temperature' && entry.at <= now)
+  const finish = finishEntry(entries, now)
+  const readings = entries.filter((entry): entry is Reading => entry.kind === 'temperature' &&
+    entry.at <= now && (!finish || entry.at < finish.at))
   let latest: Check | undefined
   let count = 0
   let hits = 0
@@ -79,7 +81,7 @@ export function verifyForecasts(snapshots: ForecastSnapshot[], entries: Entry[],
     if (snapshot.issuedAt > now) continue
     for (const point of snapshot.points) {
       const dueAt = snapshot.anchorAt + point.minutes * MINUTE
-      if (dueAt <= snapshot.issuedAt) continue
+      if (dueAt <= snapshot.issuedAt || (finish && dueAt >= finish.at)) continue
       if (dueAt > now) {
         nextDue = Math.min(nextDue, dueAt)
         continue

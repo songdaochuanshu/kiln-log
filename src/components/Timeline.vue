@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
 import { ChevronRight, PencilLine, Plus } from 'lucide-vue-next'
-import { clock, describe, expandedTimelineRows, ignitionEntry, localDate, timelineEntries, timelineRows, type Action, type Entry, type Firing } from '../lib/firing'
+import { clock, describe, expandedTimelineRows, finishEntry, ignitionEntry, localDate, timelineEntries, timelineRows, type Action, type Entry, type Firing } from '../lib/firing'
 import { curveClock } from '../lib/curve'
 import FiringGlyph from './FiringGlyph.vue'
 import EntryEditor from './EntryEditor.vue'
@@ -90,7 +90,7 @@ function insert(action: Action, at: number) {
             <ChevronRight class="edit" :size="17" aria-hidden="true" />
           </button>
         </li>
-        <li v-else :class="{ fresh: row.id === recordedId, 'temperature-row': row.entry.kind === 'temperature' }">
+        <li v-else :class="{ fresh: row.id === recordedId, 'temperature-row': row.entry.kind === 'temperature', milestone: row.entry.kind === 'finish' || (row.entry.kind === 'cone' && row.entry.value === '倒了') }">
           <button class="event" aria-haspopup="dialog" @click="editing = row.entry">
             <time :datetime="new Date(row.entry.at).toISOString()">
               <small v-if="localDate(row.entry.at) !== firing.date">{{ localDate(row.entry.at) }}</small>
@@ -109,7 +109,7 @@ function insert(action: Action, at: number) {
     <EntryEditor v-if="editing" :entry="editing" :firing-date="firing.date" :busy="busy" :error="error"
       @save="save" @close="editing = undefined" />
     <EntryEditor v-if="backfilling" :firing-date="firing.date" :busy="busy" :error="error"
-      :has-ignition="!!ignitionEntry(firing.entries)"
+      :has-ignition="!!ignitionEntry(firing.entries)" :has-finish="!!finishEntry(firing.entries)"
       @insert="insert" @close="backfilling = false" />
   </section>
 </template>
@@ -127,6 +127,7 @@ function insert(action: Action, at: number) {
 ol { list-style: none; padding: 0; }
 .empty a { margin: 4px; color: var(--ember); }
 li { position: relative; border-bottom: 1px solid var(--line); }
+.milestone .event { color: var(--ember); background: var(--clay); }
 .fresh::before {
   content: ''; position: absolute; inset: 1px 0; background: var(--clay) var(--grain);
   clip-path: polygon(0 7%, 87% 0, 97% 8%, 94% 16%, 100% 24%, 96% 82%, 98% 90%, 0 99%);

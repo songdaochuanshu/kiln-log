@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { Trash2 } from 'lucide-vue-next'
 import { clock, describe, doorLabel, legacyFan, localDate, sameEntry, type Action, type Entry } from '../lib/firing'
 
-const props = defineProps<{ entry?: Entry; hasIgnition?: boolean; firingDate: string; busy: boolean; error: string }>()
+const props = defineProps<{ entry?: Entry; hasIgnition?: boolean; hasFinish?: boolean; firingDate: string; busy: boolean; error: string }>()
 const emit = defineEmits<{ save: [replacement: Entry | null]; insert: [action: Action, at: number]; close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 onMounted(() => dialog.value?.showModal())
@@ -14,9 +14,10 @@ const date = ref(localDate(initialAt))
 const time = ref(clock(initialAt).split(':'))
 const operations = ['添柴', '开', '关'] as const
 const doors = ['留缝', '关闭'] as const
-const entryTypes = [...operations, ...doors, '点火', '温度', '风机电压'] as const
-const operation = ref<typeof entryTypes[number]>(original?.kind === 'ignition' ? '点火' : '添柴')
-if (original?.kind === 'damper' || original?.kind === 'door') operation.value = original.value
+const cones = ['未倒', '倒了'] as const
+const entryTypes = [...operations, ...doors, ...cones, '点火', '驻火', '温度', '风机电压'] as const
+const operation = ref<typeof entryTypes[number]>(original?.kind === 'ignition' ? '点火' : original?.kind === 'finish' ? '驻火' : '添柴')
+if (original?.kind === 'damper' || original?.kind === 'door' || original?.kind === 'cone') operation.value = original.value
 const keepLegacy = ref(original ? legacyFan(original) : false)
 const digits = ref(!keepLegacy.value && (original?.kind === 'temperature' || original?.kind === 'fan')
   ? String(original.value) : '')
@@ -32,6 +33,7 @@ const quickTimes = [5, 15, 30, 60]
 function choiceLabel(choice: typeof entryTypes[number]) {
   if (choice === '开' || choice === '关') return '闸板' + choice
   if (choice === '留缝' || choice === '关闭') return doorLabel(choice)
+  if (choice === '未倒' || choice === '倒了') return '火照' + choice
   return choice
 }
 
@@ -61,9 +63,11 @@ const action = computed<Action | undefined>(() => {
   if (numericKind.value) {
     if (!validValue.value) return
     const value = Number(digits.value)
-    return numericKind.value === 'temperature' ? { kind: 'temperature', value } : { kind: 'fan', mode: 'voltage', value }
+    return numericKind.value === 'temperature' ? { kind: 'temperature', value } : { kind: 'fan', mode: 'voltage', value, ...(original?.kind === 'fan' && original.confirmed ? { confirmed: true } : {}) }
   }
   if (operation.value === '留缝' || operation.value === '关闭') return { kind: 'door', value: operation.value }
+  if (operation.value === '未倒' || operation.value === '倒了') return { kind: 'cone', value: operation.value }
+  if (operation.value === '驻火' && (!props.hasFinish || original?.kind === 'finish')) return { kind: 'finish' }
   if (operation.value === '点火' && !props.hasIgnition) return { kind: 'ignition' }
   if (operation.value === '添柴') return { kind: 'wood' }
   if (operation.value === '开' || operation.value === '关') return { kind: 'damper', value: operation.value }
@@ -102,7 +106,7 @@ function remove() {
     <form @submit.prevent="submit">
       <div v-if="!original" class="choices">
         <button v-for="choice in entryTypes" :key="choice" type="button"
-          :aria-pressed="operation === choice" :disabled="choice === '点火' && hasIgnition" @click="choose(choice)">
+          :aria-pressed="operation === choice" :disabled="(choice === '点火' && hasIgnition) || (choice === '驻火' && hasFinish)" @click="choose(choice)">
           {{ choiceLabel(choice) }}
         </button>
       </div>
@@ -115,9 +119,9 @@ function remove() {
         <input v-model="digits" inputmode="numeric" required autocomplete="off" @focus="($event.target as HTMLInputElement).select()">
         <small v-if="!validValue" role="alert">请输入 0 到 {{ max }} 之间的整数。</small>
       </label>
-      <strong v-else-if="original?.kind === 'ignition'">{{ describe(original) }}</strong>
+      <strong v-else-if="original?.kind === 'ignition' || original?.kind === 'finish'">{{ describe(original) }}</strong>
       <div v-else-if="original" class="choices" :class="{ 'door-choices': original.kind === 'door' }">
-        <button v-for="choice in (original.kind === 'door' ? doors : operations)" :key="choice" type="button"
+        <button v-for="choice in (original.kind === 'door' ? doors : original.kind === 'cone' ? cones : operations)" :key="choice" type="button"
           :aria-pressed="operation === choice" @click="operation = choice">
           {{ choiceLabel(choice) }}
         </button>

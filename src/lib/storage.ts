@@ -1,6 +1,6 @@
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb'
 import { legacyUpdatedAt, nextUpdatedAt, type LiveFiring, type SyncFiring, type Tombstone } from './syncData'
-import { ignitionEntry, sameEntry, type Entry, type Firing } from './firing'
+import { finishEntry, ignitionEntry, sameEntry, type Entry, type Firing } from './firing'
 import { canLearnCalibration, reconcileCalibrations } from './calibration'
 import { forecast } from './forecast'
 import { appendForecastSnapshot, type ForecastSnapshot } from './forecastVerification'
@@ -61,7 +61,7 @@ function liveFirings(rows: SyncFiring[]) {
 export function storeForecastSnapshot(id: string, snapshot: ForecastSnapshot) {
   return transaction(async store => {
     const firing = await store.get(id)
-    if (!firing || firing.deleted) return
+    if (!firing || firing.deleted || finishEntry(firing.entries, snapshot.issuedAt)) return
     const current = firing.forecastSnapshots ?? []
     const snapshots = appendForecastSnapshot(current, snapshot)
     if (snapshots !== current) await store.put({ ...firing, forecastSnapshots: snapshots })
@@ -165,6 +165,7 @@ export async function append(id: string, entry: Entry, source: RecordSource, pre
   let missedWood: MissedWoodReminder | undefined
   const firing = await writeEntries(id, firing => {
     if (entry.kind === 'ignition' && ignitionEntry(firing.entries)) throw new Error('这窑已点火，可在时间线修改点火时间。')
+    if (entry.kind === 'finish' && finishEntry(firing.entries)) throw new Error('这窑已驻火，可在时间线修改驻火时间。')
     reminders = temperatureReminders(firing, entry, source)
     if (reminders.length) {
       firing.remindedNodes = [...(firing.remindedNodes ?? []), ...reminders.map(node => node.temperature)]
@@ -211,6 +212,9 @@ export function reviseEntry(id: string, original: Entry, replacement: Entry | nu
     const index = entries.findIndex(entry => entry.id === original.id)
     if (index < 0) throw new Error('这条记录已删除，请刷新页面。')
     if (!sameEntry(entries[index], original)) throw new Error('这条记录已被修改，请刷新页面后再编辑。')
+    if (replacement?.kind === 'finish' && entries.some(entry => entry.kind === 'finish' && entry.id !== original.id)) {
+      throw new Error('这窑已驻火，请保留一条驻火记录。')
+    }
     if (replacement) entries[index] = replacement
     else entries.splice(index, 1)
   })

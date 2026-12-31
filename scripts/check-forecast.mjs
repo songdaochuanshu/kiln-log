@@ -251,6 +251,9 @@ test('Pages Function rejects invalid origins, types, ranges, shapes and oversize
     [], [{ kind: 'temperature', value: 2001, minutesAgo: 0 }],
     [...valid.entries, { kind: 'fan', value: 220, fanMode: 'legacy', minutesAgo: 0 }],
     [...valid.entries, { kind: 'fan', value: 0, fanMode: 'voltage', minutesAgo: -1 }],
+    [...valid.entries, { kind: 'fan', value: 0, fanMode: 'legacy', confirmed: true, minutesAgo: 0 }],
+    [...valid.entries, { kind: 'cone', value: '未知', minutesAgo: 0 }],
+    [...valid.entries, { kind: 'finish', value: 0, minutesAgo: 0 }],
     [...valid.entries, { kind: 'door', value: 'open', minutesAgo: 0 }],
     [...valid.entries, { kind: 'damper', value: 'open', minutesAgo: 0 }],
     [...valid.entries, { kind: 'wood', minutesAgo: 1 }],
@@ -266,6 +269,9 @@ test('Pages Function returns only commentary and handles malformed output and up
     assert.equal(request.model, 'agnes-3.0-flash')
     assert.ok(request.messages.some(message => message.content.includes('基准前 38 分钟 点火')))
     assert.ok(request.messages.some(message => message.content.includes('1020°C 还原合闸板，风机调至 200V')))
+    assert.ok(request.messages[0].content.includes('确认风机电压 130V'))
+    assert.ok(request.messages[0].content.includes('看火照倒了'))
+    assert.ok(request.messages[0].content.includes('基准时刻 驻火'))
     const content = JSON.stringify({ advice: '看火照', possibleMissing: 'wood', eta1220: 2 })
     return Response.json({ choices: [{ message: { content } }] })
   })
@@ -273,6 +279,9 @@ test('Pages Function returns only commentary and handles malformed output and up
     { kind: 'ignition', minutesAgo: 38 },
     ...valid.entries,
     { kind: 'door', value: '关闭', minutesAgo: 0 },
+    { kind: 'fan', value: 130, fanMode: 'voltage', confirmed: true, minutesAgo: 0 },
+    { kind: 'cone', value: '倒了', minutesAgo: 0 },
+    { kind: 'finish', minutesAgo: 0 },
   ] })
   assert.equal(response.status, 200)
   const data = await response.json()

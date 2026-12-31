@@ -2,7 +2,7 @@ import type { ForecastSnapshot } from './forecastVerification'
 
 export type Action =
   | { kind: 'temperature'; value: number }
-  | { kind: 'fan'; value: number; mode: 'voltage' }
+  | { kind: 'fan'; value: number; mode: 'voltage'; confirmed?: true }
   | { kind: 'wood' }
   | { kind: 'ignition' }
   | { kind: 'cone'; value: '未倒' | '倒了' }
@@ -11,7 +11,7 @@ export type Action =
   | { kind: 'door'; value: '留缝' | '关闭' }
 
 // Only explicitly marked readings are voltages, including 0 V.
-type LegacyFan = { kind: 'fan'; value: number; mode?: undefined }
+type LegacyFan = { kind: 'fan'; value: number; mode?: undefined; confirmed?: undefined }
 export type Entry = (Action | LegacyFan) & { id: string; at: number }
 export interface Firing {
   id: string
@@ -57,7 +57,8 @@ export function legacyFan(entry: Entry) {
 export function sameEntry(a: Entry, b: Entry) {
   if (a.id !== b.id || a.at !== b.at || a.kind !== b.kind) return false
   if (!('value' in a) || !('value' in b)) return true
-  return a.value === b.value && legacyFan(a) === legacyFan(b)
+  return a.value === b.value && legacyFan(a) === legacyFan(b) &&
+    (a.kind !== 'fan' || b.kind !== 'fan' || a.confirmed === b.confirmed)
 }
 
 export function doorLabel(value: '留缝' | '关闭') {
@@ -69,6 +70,7 @@ export function describe(entry: Entry) {
     case 'temperature': return entry.value + ' °C'
     case 'fan':
       if (legacyFan(entry)) return '风机旧档位 ' + entry.value + (entry.value === 0 ? '（关）' : '')
+      if (entry.confirmed) return '确认风机电压 · ' + entry.value + 'V'
       return entry.value ? '风机 ' + entry.value + 'V' : '风机关闭 0V'
     case 'wood': return '添柴'
     case 'ignition': return labels.ignition
@@ -79,10 +81,10 @@ export function describe(entry: Entry) {
   }
 }
 
-export function latest<K extends Entry['kind']>(firing: Firing, kind: K) {
+export function latest<K extends Entry['kind']>(firing: Firing, kind: K, at = Infinity) {
   for (let i = firing.entries.length - 1; i >= 0; i--) {
     const entry = firing.entries[i]
-    if (entry.kind === kind) return entry as Extract<Entry, { kind: K }>
+    if (entry.kind === kind && entry.at <= at) return entry as Extract<Entry, { kind: K }>
   }
 }
 
@@ -132,10 +134,14 @@ export function ignitionEntry(entries: Entry[]) {
   return entries.find(entry => entry.kind === 'ignition')
 }
 
-export function peak(firing: Firing) {
+export function finishEntry(entries: Entry[], at = Infinity) {
+  return entries.find(entry => entry.kind === 'finish' && entry.at <= at)
+}
+
+export function peak(firing: Firing, through = Infinity) {
   let max: number | undefined
   for (const entry of firing.entries) {
-    if (entry.kind === 'temperature') max = Math.max(max ?? 0, entry.value)
+    if (entry.kind === 'temperature' && entry.at <= through) max = Math.max(max ?? 0, entry.value)
   }
   return max
 }

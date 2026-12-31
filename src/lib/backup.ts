@@ -19,6 +19,7 @@ export function validTime(at: unknown): at is number {
 
 function validEntry(entry: Entry) {
   if (!entry || !validId(entry.id) || !validTime(entry.at)) return false
+  if ('confirmed' in entry && (entry.kind !== 'fan' || entry.mode !== 'voltage' || entry.confirmed !== true)) return false
   switch (entry.kind) {
     case 'temperature':
       return Number.isInteger(entry.value) && entry.value >= 0 && entry.value <= 2000

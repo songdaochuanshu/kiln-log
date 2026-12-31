@@ -1,4 +1,4 @@
-import { clock, elapsed, ignitionEntry, lastUpdate, localDate, peak, type Entry, type Firing } from './firing'
+import { clock, elapsed, finishEntry, ignitionEntry, lastUpdate, localDate, peak, type Entry, type Firing } from './firing'
 import { LIVE_WINDOW } from './forecast'
 
 export const colors = {
@@ -44,17 +44,18 @@ export function curveSummary(firing: Firing, now: number, recording = false) {
   const ignition = ignitionEntry(firing.entries)
   const start = ignition?.at ?? fallbackStart(firing)
   const last = firing.entries.filter(entry => entry.at <= now).at(-1)?.at ?? Math.min(firing.started, now)
-  const live = recording && now - last <= LIVE_WINDOW
-  const end = live ? now : last
+  const finish = finishEntry(firing.entries, now)
+  const live = !finish && recording && now - last <= LIVE_WINDOW
+  const end = finish?.at ?? (live ? now : last)
   const minutes = Math.max(0, Math.floor((end - start) / 60_000))
   const hours = Math.floor(minutes / 60)
   const duration = (hours ? hours + ' 小时' : '') + (minutes % 60 || !hours ? ' ' + minutes % 60 + ' 分钟' : '')
-  const ending = live ? '现在 ' : '末次记录 '
+  const ending = finish ? '驻火 ' : live ? '现在 ' : '末次记录 '
   return curveClock(start, start) + (ignition ? ' 点火' : ' 起算') + ' → ' + ending +
     curveClock(start, end) + '，' + (ignition ? '已烧 ' : '经过 ') + duration.trim()
 }
 
-export function marker(ctx: Context, kind: Operation, x: number, y: number, radius = 6) {
+export function marker(ctx: Context, kind: Operation, x: number, y: number, radius = 6, fallen = false) {
   ctx.save()
   ctx.translate(x, y)
   ctx.fillStyle = colors[kind]
@@ -73,6 +74,13 @@ export function marker(ctx: Context, kind: Operation, x: number, y: number, radi
     ctx.lineTo(radius, 0)
     ctx.lineTo(-radius + 2.5, 0)
     ctx.lineTo(-radius + 2.5, radius)
+  } else if (kind === 'cone') {
+    if (fallen) ctx.rotate(Math.PI / 3)
+    ctx.moveTo(0, -radius - 2)
+    ctx.lineTo(radius - 1, radius)
+    ctx.lineTo(-radius + 1, radius)
+  } else if (kind === 'finish') {
+    ctx.arc(0, 0, radius + 1, 0, Math.PI * 2)
   } else if (kind === 'door') {
     ctx.arc(0, 0, radius, 0, Math.PI * 2)
   } else {
@@ -87,6 +95,10 @@ export function marker(ctx: Context, kind: Operation, x: number, y: number, radi
   }
   ctx.fill()
   ctx.stroke()
+  if (kind === 'finish') {
+    ctx.fillStyle = colors.background
+    ctx.fillRect(-radius / 2, -radius / 2, radius, radius)
+  }
   ctx.restore()
 }
 
@@ -230,7 +242,8 @@ export function drawCurve(
       const ratio = (event.at - before.at) / (after.at - before.at)
       vertical = y(before.value + (after.value - before.value) * ratio)
     }
-    marker(ctx, event.kind, x(event.at - start), vertical)
+    const fallen = event.kind === 'cone' && event.value === '倒了'
+    marker(ctx, event.kind, x(event.at - start), vertical, fallen ? 8 : 6, fallen)
   }
   if (ignition || otherIgnition) marker(ctx, 'ignition', x(0), bottom + 5)
   ctx.restore()

@@ -1,4 +1,4 @@
-import { legacyFan, type CalibrationPhase, type Entry, type Firing } from './firing'
+import { finishEntry, legacyFan, type CalibrationPhase, type Entry, type Firing } from './firing'
 import { FORECAST_HORIZONS } from './forecastVerification'
 import { calibrationOffset } from './calibration'
 import { woodTrajectory } from './woodTrajectory'
@@ -25,7 +25,7 @@ export interface ForecastTarget {
 export type UnsettledReason = '刚添柴' | '刚调风机' | '刚动闸板' | '刚关窑门' | '窑门刚留缝'
 
 export interface Forecast {
-  status: 'ready' | 'need-temperature' | 'need-second-reading'
+  status: 'finished' | 'ready' | 'need-temperature' | 'need-second-reading'
   anchorAt: number
   lastReadingAt?: number
   lastReadingValue?: number
@@ -59,7 +59,7 @@ export interface Forecast {
 }
 
 type Reading = Extract<Entry, { kind: 'temperature' }>
-type Operation = Exclude<Entry, Reading | { kind: 'ignition' }>
+type Operation = Exclude<Entry, Reading | { kind: 'ignition' | 'cone' | 'finish' }>
 
 const MINUTE = 60000
 export const LIVE_WINDOW = 60 * MINUTE
@@ -116,7 +116,7 @@ function recentTrend(readings: Reading[], last: Reading) {
 function historySlope(others: Firing[], temperature: number, now: number) {
   const slopes: number[] = []
   for (const firing of others) {
-    const readings = readingsOf(firing, now)
+    const readings = readingsOf(firing, finishEntry(firing.entries, now)?.at ?? now)
     for (let i = 1; i < readings.length; i++) {
       const minutes = (readings[i].at - readings[i - 1].at) / MINUTE
       const midpoint = (readings[i].value + readings[i - 1].value) / 2
@@ -153,6 +153,7 @@ function operationEffects(firing: Firing, last: Reading, anchorAt: number) {
       previousVoltage = entry.value
       if (entry.at <= last.at) continue
       const delta = entry.value - (before ?? 0)
+      if (delta === 0 || (entry.confirmed && before === undefined)) continue
       const push = clamp(delta * 0.01, -1.2, 1.2)
       effects.push({
         at: entry.at,
@@ -183,6 +184,15 @@ function recentOperationReason(entry: Operation | undefined): UnsettledReason | 
 }
 
 export function forecast(firing: Firing, others: Firing[], now = Date.now()): Forecast {
+  const finish = finishEntry(firing.entries, now)
+  if (finish) {
+    return {
+      status: 'finished', anchorAt: finish.at, points: [], targets: [],
+      unsettled: false, confidence: '低', readingsUsed: 0, historySegments: 0,
+      gapMinutes: 0, stale: true,
+    }
+  }
+
   const readings = readingsOf(firing, now)
   const last = readings.at(-1)
   if (!last) {
@@ -216,7 +226,7 @@ export function forecast(firing: Firing, others: Firing[], now = Date.now()): Fo
     ? trend.slope * 0.75 + history.slope * 0.25
     : trend.slope ?? history.slope ?? (preRecovery && last.at > preRecovery.at ? 0 : undefined)
   const recentOperations = firing.entries.filter((e): e is Operation =>
-    e.kind !== 'temperature' && e.kind !== 'ignition' && e.at <= anchorAt && anchorAt - e.at <= 15 * MINUTE)
+    (e.kind === 'wood' || (e.kind === 'fan' && !e.confirmed) || e.kind === 'damper' || e.kind === 'door') && e.at <= anchorAt && anchorAt - e.at <= 15 * MINUTE)
   const recentReason = recentOperationReason(recentOperations.at(-1))
 
   if (!charge && slope === undefined) {
